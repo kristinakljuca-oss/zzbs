@@ -165,6 +165,14 @@ ZP.obradi = function (q) {
         return ZP.predaj(q, m.folderId, n, q.blob, q.mime, q.cid, function (p) { ZP.napredak(q, p); });
       }).then(function (r) {
         var dalje = pot ? ZP.api('potpisnaZabiljezi', q.termin, r.id, q.naziv).catch(function () {}) : Promise.resolve();
+        if (q.izvor && r && r.id) {                 // otisak originala – za provjeru duplića kod sljedećeg slanja
+          var t = q.termin, url = 'https://drive.google.com/file/d/' + r.id + '/view?usp=drivesdk';
+          dalje = dalje.then(function () {
+            return ZP.api('otisciSpremi', [[r.id, r.id, '', q.otisak || '', t.kljuc, t.sifra || '', t.aktivnost || t.kratko || '', t.datum, r.naziv || q.naziv, q.vrsta, url, q.izvor]])
+              .then(function () { if (ZP.naOtisak) ZP.naOtisak([r.id, r.id, '', q.otisak || '', t.kljuc, t.sifra || '', t.aktivnost || t.kratko || '', t.datum, r.naziv || q.naziv, q.vrsta, url, '', q.izvor]); })
+              .catch(function () {});
+          });
+        }
         return dalje.then(function () { return ZP.api('stanjeMape', m.folderId, q.termin).catch(function () { return null; }); })
           .then(function (st) { if (st) ZP.kesSpremi('stanje_' + q.termin.kljuc, st); return r; });
       });

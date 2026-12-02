@@ -3,7 +3,7 @@
    Kalendar aktivnosti · Provedba aktivnosti · Komunikacija i vidljivost · Prijave na aktivnosti
    Sve se sprema na mobitel i šalje na Drive kad ima interneta.
    ═══════════════════════════════════════════════════════════════════════ */
-var VERZIJA_APP = 'zzbs-2026-12-02j';
+var VERZIJA_APP = 'zzbs-2026-12-02k';
 var DANI = ['nedjelja', 'ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota'];
 var MJ = ['siječanj', 'veljača', 'ožujak', 'travanj', 'svibanj', 'lipanj', 'srpanj', 'kolovoz', 'rujan', 'listopad', 'studeni', 'prosinac'];
 var MJ_GEN = ['siječnja', 'veljače', 'ožujka', 'travnja', 'svibnja', 'lipnja', 'srpnja', 'kolovoza', 'rujna', 'listopada', 'studenoga', 'prosinca'];
@@ -526,10 +526,10 @@ function akcijaTermina(t, akc) {
 function primiFotografije(t, files) {
   files.forEach(function (f) {
     uObradu('Smanjujem fotografiju', function () {
-      return provjeriPonovljenu(t, f).then(function (dalje) {
-        if (!dalje) { toast('Fotografija nije dodana: ' + (f.name || '')); return; }
+      return provjeriPonovljenu(t, f, 'foto').then(function (pp) {
+        if (!pp.dalje) { toast('Fotografija nije dodana: ' + (f.name || '')); return; }
         return Promise.all([thumbnail(f), smanjiFoto(f)]).then(function (r) {
-        return ZP.uRed({ tip: 'datoteka', termin: t, vrsta: 'foto', ime: f.name || 'fotografija.jpg', blob: r[1].blob, mime: r[1].mime, ext: r[1].ext, velicina: r[1].blob.size, thumb: r[0] });
+        return ZP.uRed({ tip: 'datoteka', termin: t, vrsta: 'foto', ime: f.name || 'fotografija.jpg', blob: r[1].blob, mime: r[1].mime, ext: r[1].ext, velicina: r[1].blob.size, thumb: r[0], izvor: pp.izvor, otisak: pp.otisak });
         });
       });
     }).catch(function () { toast('Slika se ne može pročitati: ' + f.name); });
@@ -537,10 +537,13 @@ function primiFotografije(t, files) {
 }
 function primiVideo(t, files) {
   files.forEach(function (f) {
-    uObradu('Smanjujem video', function (napredak) {
-      return smanjiVideo(f, napredak).then(function (v) {
-        return ZP.uRed({ tip: 'datoteka', termin: t, vrsta: 'video', ime: f.name || 'video', blob: v.blob, mime: v.mime, ext: v.ext, velicina: v.blob.size });
-      }).then(function (q) { return q; });
+    uObradu('Provjeravam i smanjujem video', function (napredak) {
+      return provjeriPonovljenu(t, f, 'video').then(function (pp) {
+        if (!pp.dalje) { toast('Video nije dodan: ' + (f.name || '')); return; }
+        return smanjiVideo(f, napredak).then(function (v) {
+          return ZP.uRed({ tip: 'datoteka', termin: t, vrsta: 'video', ime: f.name || 'video', blob: v.blob, mime: v.mime, ext: v.ext, velicina: v.blob.size, izvor: pp.izvor });
+        });
+      });
     }).catch(greska);
   });
 }
@@ -1198,13 +1201,13 @@ function b64UBlob(b64, mime) { var s = atob(b64), u = new Uint8Array(s.length); 
 /** Redovi lista „Otisci”: [id, tid, md5, otisak, kljuc, sifra, aktivnost, datum, naziv, vrsta, url] → parovi ponovljenih. */
 function otisciDuplikati(rows) {
   var G = {}, poKljucu = {}, parovi = [];
-  rows.forEach(function (r) { var o = { id: r[0], tid: r[1], md5: r[2], ot: r[3], kljuc: r[4], sifra: r[5], akt: r[6], datum: String(r[7]).slice(0, 10), naziv: r[8], vrsta: r[9], url: r[10] }; (G[grupaOtiska(o.sifra, o.akt)] = G[grupaOtiska(o.sifra, o.akt)] || []).push(o); });
+  rows.forEach(function (r) { var o = { id: r[0], tid: r[1], md5: r[2], ot: r[3], kljuc: r[4], sifra: r[5], akt: r[6], datum: String(r[7]).slice(0, 10), naziv: r[8], vrsta: r[9], url: r[10], izv: r[12] || '' }; (G[grupaOtiska(o.sifra, o.akt)] = G[grupaOtiska(o.sifra, o.akt)] || []).push(o); });
   Object.keys(G).forEach(function (g) {
     var L = G[g];
     for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) {
       var a = L[i], b = L[j], tip = '';
       if (a.id === b.id) continue;
-      if ((a.md5 && a.md5 === b.md5) || (a.tid && a.tid === b.tid)) tip = 'ista datoteka';
+      if ((a.md5 && (a.md5 === b.md5 || a.md5 === b.izv)) || (a.izv && (a.izv === b.izv || a.izv === b.md5)) || (a.tid && a.tid === b.tid)) tip = 'ista datoteka';
       else if (a.vrsta === b.vrsta && a.ot && b.ot) { var h = hamming(a.ot, b.ot); if (h <= OT_ISTA) tip = 'ista fotografija'; else if (h <= (OT_PRAG[a.vrsta] || 12)) tip = 'vrlo slična – provjerite'; }
       if (!tip) continue;
       if (a.vrsta === 'video' && tip !== 'ista datoteka' && tip !== 'ista fotografija') tip = 'vrlo sličan video – provjerite';
@@ -1248,23 +1251,82 @@ function otisciProvjeri(napredak, kljucevi) {
     .then(function (x) { S.otisciRadi = null; return x; }, function (e) { S.otisciRadi = null; throw e; });
   return S.otisciRadi;
 }
-/** Prije spremanja fotografije: je li ista već priložena uz drugi termin iste aktivnosti? */
-function provjeriPonovljenu(t, f) {
-  return otisciIzKesa().then(function (rows) {
-    if (!rows || !rows.length) return true;
-    var g = grupaOtiska(t.sifra, t.aktivnost || t.kratko);
-    var kand = rows.filter(function (r) { return r[9] === 'foto' && r[3] && grupaOtiska(r[5], r[6]) === g; });
-    if (!kand.length) return true;
-    return otisakIzBloba(f).then(function (ot) {
-      var naj = null;
-      kand.forEach(function (r) { var h = hamming(ot, r[3]); if (h <= OT_ISTA && (!naj || h < naj.h)) naj = { h: h, r: r }; });
-      if (!naj) return true;
-      var r = naj.r, isti = r[4] === t.kljuc;
-      return confirm((isti ? 'Ova fotografija je već priložena uz ovaj termin' : 'Ova fotografija je već korištena: ' + lijepDatum(String(r[7]).slice(0, 10)) + ' (' + r[6] + ')') +
-        '\n' + r[8] + '\n\nSvejedno je spremiti?');
-    }).catch(function () { return true; });
-  });
+/** MD5 (inkrementalno, za velike datoteke) – isti otisak kao Google Drive md5Checksum. */
+function Md5() { this.h = [1732584193, -271733879, -1732584194, 271733878]; this.buf = new Uint8Array(64); this.bl = 0; this.len = 0; this.x = new Int32Array(16); }
+Md5.K = (function () { var k = []; for (var i = 0; i < 64; i++) k[i] = (Math.abs(Math.sin(i + 1)) * 4294967296) | 0; return k; })();
+Md5.S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+Md5.prototype.blok = function (b, o) {
+  var x = this.x, i;
+  for (i = 0; i < 16; i++) x[i] = b[o + i * 4] | (b[o + i * 4 + 1] << 8) | (b[o + i * 4 + 2] << 16) | (b[o + i * 4 + 3] << 24);
+  var a = this.h[0], bb = this.h[1], c = this.h[2], d = this.h[3], f, g, t, K = Md5.K, S = Md5.S;
+  for (i = 0; i < 64; i++) {
+    if (i < 16) { f = (bb & c) | (~bb & d); g = i; }
+    else if (i < 32) { f = (d & bb) | (~d & c); g = (5 * i + 1) & 15; }
+    else if (i < 48) { f = bb ^ c ^ d; g = (3 * i + 5) & 15; }
+    else { f = c ^ (bb | ~d); g = (7 * i) & 15; }
+    t = d; d = c; c = bb;
+    var s = (a + f + K[i] + x[g]) | 0;
+    bb = (bb + ((s << S[i]) | (s >>> (32 - S[i])))) | 0; a = t;
+  }
+  this.h[0] = (this.h[0] + a) | 0; this.h[1] = (this.h[1] + bb) | 0; this.h[2] = (this.h[2] + c) | 0; this.h[3] = (this.h[3] + d) | 0;
+};
+Md5.prototype.dodaj = function (u) {
+  var i = 0, n = u.length; this.len += n;
+  if (this.bl) { while (this.bl < 64 && i < n) this.buf[this.bl++] = u[i++]; if (this.bl === 64) { this.blok(this.buf, 0); this.bl = 0; } }
+  for (; i + 64 <= n; i += 64) this.blok(u, i);
+  while (i < n) this.buf[this.bl++] = u[i++];
+  return this;
+};
+Md5.prototype.kraj = function () {
+  var bitovi = this.len * 8, pad = new Uint8Array(((this.bl < 56 ? 56 : 120) - this.bl) + 8); pad[0] = 0x80;
+  var lo = bitovi >>> 0, hi = Math.floor(bitovi / 4294967296), p = pad.length - 8;
+  for (var i = 0; i < 4; i++) { pad[p + i] = (lo >>> (8 * i)) & 255; pad[p + 4 + i] = (hi >>> (8 * i)) & 255; }
+  this.dodaj(pad);
+  var hex = ''; this.h.forEach(function (w) { for (var j = 0; j < 4; j++) hex += ((w >>> (8 * j)) & 255).toString(16).padStart(2, '0'); });
+  return hex;
+};
+/** MD5 cijele datoteke (u dijelovima od 8 MB). */
+function md5Datoteke(f, napredak) {
+  var m = new Md5(), CH = 8 * 1024 * 1024, st = 0;
+  var dalje = function () {
+    if (st >= f.size) return Promise.resolve(m.kraj());
+    return f.slice(st, st + CH).arrayBuffer().then(function (ab) { m.dodaj(new Uint8Array(ab)); st += CH; if (napredak) napredak(Math.min(1, st / f.size)); return dalje(); });
+  };
+  return dalje();
 }
+/**
+ * Prije spremanja fotografije ili videa: je li ista datoteka (MD5 originala, ili kod fotografije i vizualni otisak)
+ * već priložena uz neki termin iste aktivnosti? Vraća { dalje, izvor (MD5), otisak }.
+ */
+function provjeriPonovljenu(t, f, vrsta) {
+  vrsta = vrsta || 'foto';
+  var izvor = '', otisak = '';
+  return md5Datoteke(f).catch(function () { return ''; }).then(function (h) {
+    izvor = h;
+    return vrsta === 'foto' ? otisakIzBloba(f).catch(function () { return ''; }) : '';
+  }).then(function (ot) {
+    otisak = ot;
+    return otisciIzKesa();
+  }).then(function (rows) {
+    if (!rows || !rows.length) return { dalje: true, izvor: izvor, otisak: otisak };
+    var g = grupaOtiska(t.sifra, t.aktivnost || t.kratko), naj = null;
+    rows.forEach(function (r) {
+      if (grupaOtiska(r[5], r[6]) !== g) return;
+      if (izvor && (r[2] === izvor || r[12] === izvor)) { if (!naj || naj.h > 0) naj = { h: 0, r: r, tip: 'ista datoteka' }; return; }
+      if (vrsta === 'foto' && r[9] === 'foto' && otisak && r[3]) { var h = hamming(otisak, r[3]); if (h <= OT_ISTA && (!naj || h < naj.h)) naj = { h: h, r: r, tip: 'ista fotografija' }; }
+    });
+    if (!naj) return { dalje: true, izvor: izvor, otisak: otisak };
+    var r = naj.r, isti = r[4] === String(t.kljuc), sto = vrsta === 'video' ? 'Ovaj video je' : 'Ova fotografija je';
+    var ok = confirm('⚠ DUPLIĆ\n\n' + (isti ? sto + ' već priložen' + (vrsta === 'video' ? '' : 'a') + ' uz ovaj termin.' : sto + ' već korišten' + (vrsta === 'video' ? '' : 'a') + ': ' + lijepDatum(String(r[7]).slice(0, 10)) + ' (' + r[6] + ').') +
+      '\n' + r[8] + '\n\nSvejedno spremiti?');
+    return { dalje: ok, izvor: izvor, otisak: otisak };
+  }).catch(function () { return { dalje: true, izvor: izvor, otisak: otisak }; });
+}
+ZP.naOtisak = function (red) {
+  if (!S.otisci) return;
+  S.otisci = S.otisci.filter(function (r) { return r[0] !== red[0]; }).concat([red]);
+  otisciPostavi(S.otisci, S.otisciVrijeme);
+};
 function duplikatiTermina(t) { return (S.duplikati && S.duplikati.poKljucu[t.kljuc]) || []; }
 function dupliBanner(t) {
   var L = duplikatiTermina(t); if (!L.length) return '';
@@ -1273,9 +1335,10 @@ function dupliBanner(t) {
 }
 function dupliOznaci(t) {
   var L = duplikatiTermina(t); if (!L.length) return;
-  var po = {}; L.forEach(function (x) { (po[x.ja.url] = po[x.ja.url] || []).push(x); });
+  var idIz = function (u) { var m = String(u || '').match(/\/d\/([A-Za-z0-9_-]{10,})/); return m ? m[1] : u; };
+  var po = {}; L.forEach(function (x) { (po[idIz(x.ja.url)] = po[idIz(x.ja.url)] || []).push(x); });
   $$('#tSadrzaj .popis a').forEach(function (a) {
-    var x = po[a.getAttribute('href')]; if (!x || a.parentNode.querySelector('.dupl')) return;
+    var x = po[idIz(a.getAttribute('href'))]; if (!x || a.parentNode.querySelector('.dupl')) return;
     var s = document.createElement('span'); s.className = 'duplOzn';
     s.innerHTML = ' <span class="dupl">!</span> <span class="small" style="color:var(--bad)">već korištena: ' + esc(x.map(function (y) { return lijepDatum(y.drugi.datum); }).join(', ')) + '</span>';
     a.after(s);
