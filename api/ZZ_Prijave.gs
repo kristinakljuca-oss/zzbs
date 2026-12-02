@@ -795,3 +795,25 @@ function zzOsobeIzTeksta_(tekst) {
   });
   return osobe;
 }
+
+
+// ─── UVOZ DOSADAŠNJE DOKUMENTACIJE (ZNS1, ZNS2) ───
+/** paket = [{ t: termin (kao apiTermini), ids: [ID datoteka na Disku] }] – u mapu svakog termina dodaje prečace
+ *  na originalne datoteke (originali ostaju na svom mjestu). Ponovni poziv ne udvostručuje prečace. */
+function zzUvozPovezi_(paket) {
+  var poc = Date.now(), gotovo = [];
+  (paket || []).forEach(function (p) {
+    if (Date.now() - poc > 270000) return;
+    var info = apiOtvoriTermin(p.t), folder = DriveApp.getFolderById(info.folderId), ima = {};
+    var it = folder.getFiles();
+    while (it.hasNext()) { var f = it.next(); if (f.getMimeType() === 'application/vnd.google-apps.shortcut') { try { ima[f.getTargetId()] = 1; } catch (e) {} } }
+    var n = 0;
+    (p.ids || []).forEach(function (id) {
+      if (ima[id]) return;
+      try { var pr = DriveApp.createShortcut(id); pr.moveTo(folder); n++; } catch (e) {}
+    });
+    apiStanjeMape(info.folderId, p.t);
+    gotovo.push({ kljuc: p.t.kljuc, dodano: n, mapa: info.putanja });
+  });
+  return gotovo;
+}

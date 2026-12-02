@@ -56,6 +56,7 @@ function zpApiFunkcije_() {
     prijaveMjesecIzListe: zzPrijaveMjesecIzListe_,
     ocrListe: zzOcrListe_,
     stabloMape: zzStablo_,
+    uvozPovezi: zzUvozPovezi_,
     prijaviOsobu: zpPrijaviOsobu_,
     aktivnostiPrijave: zpAktivnostiPrijave_,
     // Pregled i hodogram

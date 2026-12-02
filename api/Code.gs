@@ -397,16 +397,19 @@ function sadrzajMape_(folder) {
   var s = { fotografije: 0, video: 0, potpisne: 0, izvjesce: false, kalendar: false };
   while (it.hasNext()) {
     var f = it.next();
-    var n = f.getName(), mime = f.getMimeType();
+    var n = f.getName(), mime = f.getMimeType(), preciac = false;
+    if (mime === 'application/vnd.google-apps.shortcut') { preciac = true; try { mime = f.getTargetMimeType() || mime; } catch (e) {} }
     var vrsta = 'ostalo';
     if (/^Kalendar_aktivnosti/i.test(n)) { vrsta = 'kalendar'; s.kalendar = true; }
+    else if (/POTPISNA[ _]LISTA/i.test(n)) { vrsta = 'potpisna'; s.potpisne++; }
+    else if (/_(IZVJ|UPITNICI)/i.test(n)) vrsta = 'dokaz';
     else if (/^Priprema_i_izvje/i.test(n)) { vrsta = 'izvjesce'; s.izvjesce = true; }
     else if (/^Napomena/i.test(n)) { vrsta = 'napomena'; s.napomena = (s.napomena || 0) + 1; }
     else if (/\.zip$/i.test(n)) vrsta = 'zip';
     else if (mime.indexOf('image/') === 0) { vrsta = 'foto'; s.fotografije++; }
     else if (mime.indexOf('video/') === 0 || /\.(mp4|mov|webm|3gp)$/i.test(n)) { vrsta = 'video'; s.video++; }
     else if (mime === 'application/pdf') { vrsta = 'potpisna'; s.potpisne++; }
-    dat.push({ id: f.getId(), naziv: n, vrsta: vrsta, velicina: f.getSize(), url: f.getUrl() });
+    dat.push({ id: f.getId(), naziv: n, vrsta: vrsta, velicina: f.getSize(), url: f.getUrl(), poveznica: preciac || undefined });
   }
   dat.sort(function (a, b) { return a.naziv.localeCompare(b.naziv); });
   s.status = (s.fotografije >= 2 && s.video >= 1 && s.potpisne >= 1) ? 'POTPUNO' : 'NEPOTPUNO';
