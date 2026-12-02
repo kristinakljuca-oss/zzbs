@@ -3,7 +3,7 @@
    Kalendar aktivnosti · Provedba aktivnosti · Komunikacija i vidljivost · Prijave na aktivnosti
    Sve se sprema na mobitel i šalje na Drive kad ima interneta.
    ═══════════════════════════════════════════════════════════════════════ */
-var VERZIJA_APP = 'zzbs-2026-12-02c';
+var VERZIJA_APP = 'zzbs-2026-12-02d';
 var DANI = ['nedjelja', 'ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota'];
 var MJ = ['siječanj', 'veljača', 'ožujak', 'travanj', 'svibanj', 'lipanj', 'srpanj', 'kolovoz', 'rujan', 'listopad', 'studeni', 'prosinac'];
 var MJ_GEN = ['siječnja', 'veljače', 'ožujka', 'travnja', 'svibnja', 'lipnja', 'srpnja', 'kolovoza', 'rujna', 'listopada', 'studenoga', 'prosinca'];
@@ -1870,7 +1870,19 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   ZP.kesUzmi('projekt').then(function (k) { if (k && k.r) { if (k.r.pocetak) PROJEKT.pocetak = k.r.pocetak; if (k.r.trajanje) PROJEKT.mjeseci = +k.r.trajanje; } }).catch(function () {});
   KS.pocetniPodaci();
-  ZP.postavke().then(function (p) {
+  // Poveznica za povezivanje: …/zzbs/#veza=<base64 JSON {url, token}> – upiše adresu i ključ, pa ukloni oznaku iz adrese
+  var vezaIzPoveznice = (function () {
+    var m = String(location.hash || '').match(/[#&]veza=([^&]+)/);
+    if (!m) return Promise.resolve(false);
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    try {
+      var v = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/')))));
+      if (!v.url || !v.token) return Promise.resolve(false);
+      return ZP.kesSpremi('postavke', { url: v.url, token: v.token }).then(function () { return ZP.kesSpremi('zadnjePreuzimanje', 0); })
+        .then(function () { toast('Aplikacija je povezana s Google Diskom projekta ✓', 4000); return true; });
+    } catch (e) { toast('Poveznica za povezivanje nije ispravna.'); return Promise.resolve(false); }
+  })();
+  vezaIzPoveznice.then(function () { return ZP.postavke(); }).then(function (p) {
     osvjeziStanjeMreze();
     if (!p.url || !p.token) { postaviTab('kalendar'); toast('Aplikacija još nije povezana s Google Diskom (kartica Slanje). Kalendar radi i bez veze.', 5000); return; }
     postaviTab('kalendar');
