@@ -3,7 +3,7 @@
    Kalendar aktivnosti · Provedba aktivnosti · Komunikacija i vidljivost · Prijave na aktivnosti
    Sve se sprema na mobitel i šalje na Drive kad ima interneta.
    ═══════════════════════════════════════════════════════════════════════ */
-var VERZIJA_APP = 'zzbs-2026-12-02k';
+var VERZIJA_APP = 'zzbs-2026-12-02l';
 var DANI = ['nedjelja', 'ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota'];
 var MJ = ['siječanj', 'veljača', 'ožujak', 'travanj', 'svibanj', 'lipanj', 'srpanj', 'kolovoz', 'rujan', 'listopad', 'studeni', 'prosinac'];
 var MJ_GEN = ['siječnja', 'veljače', 'ožujka', 'travnja', 'svibnja', 'lipnja', 'srpnja', 'kolovoza', 'rujna', 'listopada', 'studenoga', 'prosinca'];
@@ -1224,6 +1224,8 @@ function otisciPostavi(rows, vrijeme) {
 }
 function otisciIzKesa() {
   if (S.otisci) return Promise.resolve(S.otisci);
+  if (naMrezi()) return ZP.api('otisciCitaj').then(function (rows) { return otisciPostavi(rows, Date.now()).then(function () { return rows; }); })
+    .catch(function () { return ZP.kesUzmi('otisci').then(function (k) { return k && k.r ? k.r : null; }); });
   return ZP.kesUzmi('otisci').then(function (k) { if (k && k.r) { S.otisci = k.r; S.duplikati = otisciDuplikati(k.r); S.otisciVrijeme = k.t; } return S.otisci || null; });
 }
 /** Prolaz kroz mape termina: nove fotografije/video dobiju otisak; obrisane se miču. kljucevi = samo ti termini. */
@@ -1306,8 +1308,13 @@ function provjeriPonovljenu(t, f, vrsta) {
     return vrsta === 'foto' ? otisakIzBloba(f).catch(function () { return ''; }) : '';
   }).then(function (ot) {
     otisak = ot;
-    return otisciIzKesa();
-  }).then(function (rows) {
+    var sv = naMrezi() ? ZP.api('otisciCitaj').then(function (rows) { otisciPostavi(rows, S.otisciVrijeme || Date.now()); return rows; }).catch(function () { return otisciIzKesa(); }) : otisciIzKesa();
+    return Promise.all([sv, ZP.redSvi().catch(function () { return []; })]);
+  }).then(function (rr) {
+    var rows = (rr[0] || []).slice();
+    (rr[1] || []).forEach(function (q) {          // fotografije/video koji još čekaju slanje
+      if (q.tip === 'datoteka' && q.izvor && q.termin) rows.push(['red-' + q.id, '', '', q.otisak || '', String(q.termin.kljuc), q.termin.sifra || '', q.termin.aktivnost || q.termin.kratko || '', q.termin.datum, q.ime || q.naziv || '', q.vrsta, '', '', q.izvor]);
+    });
     if (!rows || !rows.length) return { dalje: true, izvor: izvor, otisak: otisak };
     var g = grupaOtiska(t.sifra, t.aktivnost || t.kratko), naj = null;
     rows.forEach(function (r) {
