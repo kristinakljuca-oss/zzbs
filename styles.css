@@ -261,3 +261,6 @@ table.pgT th { color: var(--muted); font-weight: 700; font-size: 12px; }
 .dupl { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--bad, #b3261e); color: #fff; font-weight: 800; font-size: 13px; line-height: 1; vertical-align: middle; }
 .dupliBan ul { margin: 6px 0 0; padding-left: 18px; }
 #pgDupl .popis li, #pgZip li { padding: 6px 0; }
+.kpiBtn { text-align: left; cursor: pointer; font: inherit; border-color: var(--gold, #C9A46A); background: #fffaf0; }
+.kpiBtn b { font-size: 20px; }
+.kpiBtn:hover { border-color: var(--navy); }

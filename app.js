@@ -3,7 +3,7 @@
    Kalendar aktivnosti · Provedba aktivnosti · Komunikacija i vidljivost · Prijave na aktivnosti
    Sve se sprema na mobitel i šalje na Drive kad ima interneta.
    ═══════════════════════════════════════════════════════════════════════ */
-var VERZIJA_APP = 'zzbs-2026-12-02l';
+var VERZIJA_APP = 'zzbs-2026-12-02n';
 var DANI = ['nedjelja', 'ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota'];
 var MJ = ['siječanj', 'veljača', 'ožujak', 'travanj', 'svibanj', 'lipanj', 'srpanj', 'kolovoz', 'rujan', 'listopad', 'studeni', 'prosinac'];
 var MJ_GEN = ['siječnja', 'veljače', 'ožujka', 'travnja', 'svibnja', 'lipnja', 'srpnja', 'kolovoza', 'rujna', 'listopada', 'studenoga', 'prosinca'];
@@ -513,7 +513,10 @@ function makniIzReda(id) {
 function obrisiDatoteku(t, id, ime) {
   if (!naMrezi()) { toast('Brisanje s Drivea moguće je samo uz internet.'); return; }
   if (!confirm('Obrisati „' + ime + '”? Datoteka ide u smeće na Driveu.')) return;
-  ZP.api('obrisi', id).then(function () { return ZP.mapaTermina(t); }).then(function (m) { return ZP.api('stanjeMape', m.folderId, t); })
+  ZP.api('obrisi', id).then(function () {
+    if (S.otisci) otisciPostavi(S.otisci.filter(function (r) { return r[0] !== id; }), S.otisciVrijeme);
+    return ZP.mapaTermina(t);
+  }).then(function (m) { return ZP.api('stanjeMape', m.folderId, t); })
     .then(function (st) { return ZP.kesSpremi('stanje_' + t.kljuc, st); }).then(function () { toast('Obrisano.'); crtajTermin(t); }).catch(greska);
 }
 
@@ -931,26 +934,38 @@ function pocetnaHodogram() {
 /* ═══ 6. PREGLED (dashboard) ════════════════════════════════════════ */
 function pocetnaPregled() {
   S.naPromjenuReda = null;
-  S.pgPrikaz = S.pgPrikaz || 'radionice';
+  S.pgPrikaz = S.pgPrikaz || 'radionice'; S.pgZnsOtv = false;
   $('#app').innerHTML = '<div class="naslovTaba"><h2>Pregled evidencije</h2></div><div id="pgSad"><div class="spinner"></div></div>';
   ucitajPregled(true).then(function (R) { if (S.tab === 'pregled') pregledCrtaj(R); }).catch(function (e) { if ($('#pgSad')) pregledGreska($('#pgSad'), e); });
   S.osvjezi = function () { if (S.pregled && S.tab === 'pregled') pregledCrtaj(S.pregled); };
 }
+/** Zaseban zaslon ZNS-ova: tekst za eKoheziju, ponovljene fotografije, zipovi. */
+function pregledZns(R) {
+  var el = $('#pgSad'); if (!el) return;
+  el.innerHTML = '<div class="btnrow" style="margin-bottom:10px"><button type="button" class="btn ghost sm" id="pgNatrag">‹ Natrag na pregled</button></div>' +
+    '<div class="card" id="pgEko"></div><div class="card" id="pgDupl"></div><div class="card" id="pgZip"></div>';
+  $('#pgNatrag').onclick = function () { S.pgZnsOtv = false; pregledCrtaj(R); window.scrollTo(0, 0); };
+  ekoCrtaj(R);
+  otisciIzKesa().then(function () {
+    dupliCrtaj(); zipCrtaj();
+    if (naMrezi() && !S.otisciRadi && (!S.otisciVrijeme || Date.now() - S.otisciVrijeme > 6 * 3600000)) dupliPokreni(false);
+  });
+}
 function pregledCrtaj(R) {
   var el = $('#pgSad'); if (!el) return;
+  if (S.pgZnsOtv) return pregledZns(R);
   var aktivni = R.P.korisnici.filter(function (k) { return k.sud.some(function (t) { return t.odrzan; }); });
   var potpuno = R.odrzani.filter(function (t) { return /POTPUNO/i.test(t.st) && !/NEPOTPUNO/i.test(t.st); }).length;
   var sudOdr = R.sud.filter(function (x) { return x.t.odrzan; }).length;
   var zns = {}; aktivni.forEach(function (k) { var z = k.zns || k.znsIzr || '–'; zns[z] = (zns[z] || 0) + 1; });
   var kpi = function (br, t) { return '<div class="kpi"><b>' + br + '</b><span>' + t + '</span></div>'; };
   var h = '<div class="kpis">' + kpi(R.odrzani.length, 'održanih radionica / termina') + kpi(potpuno, 'potpuno dokumentiranih') +
-    kpi(sudOdr, 'sudjelovanja (potpisi)') + kpi(aktivni.length, 'različitih polaznika') + kpi(R.P.korisnici.length, 'korisnika u bazi') + kpi(R.pmDanas + '/' + PROJEKT.mjeseci, 'mjesec provedbe') + '</div>';
+    kpi(sudOdr, 'sudjelovanja (potpisi)') + kpi(aktivni.length, 'različitih polaznika') + kpi(R.P.korisnici.length, 'korisnika u bazi') + kpi(R.pmDanas + '/' + PROJEKT.mjeseci, 'mjesec provedbe') +
+    '<button type="button" class="kpi kpiBtn" id="pgZnsBtn"><b>ZNS-ovi</b><span>tekst za eKoheziju, ponovljene fotografije, zipovi ›</span></button></div>';
   h += '<div class="card"><h3>Polaznici po ZNS-u</h3><div class="chips">' + Object.keys(zns).sort(function (a, b) { return (parseInt(a.replace(/\D/g, '')) || 99) - (parseInt(b.replace(/\D/g, '')) || 99); }).map(function (z) {
     return '<span class="chip gold">' + esc(z) + ': ' + zns[z] + '</span>'; }).join('') + '</div><p class="muted small">' +
     (R.P.znsStupci && R.P.znsStupci.length ? 'Iz stupca „' + esc(R.P.znsStupci.join('”, „')) + '” lista Korisnici; gdje je prazno, ZNS je izračunat po prvom sudjelovanju.' :
       'ZNS je izračunat po datumu prvog sudjelovanja (razdoblja po 3 mjeseca od početka provedbe). Za stvarni upis koristite stupac „ZNS” u listu Korisnici.') + '</p></div>';
-  h += '<div class="card" id="pgEko"></div>';
-  h += '<div class="card" id="pgDupl"></div><div class="card" id="pgZip"></div>';
   h += '<div class="seg" id="pgSeg">' + [['radionice', 'Radionice'], ['polaznici', 'Polaznici'], ['aktivnosti', 'Po aktivnosti'], ['mjeseci', 'Po mjesecu']].map(function (x) {
     return '<button type="button" data-pg="' + x[0] + '" class="' + (S.pgPrikaz === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
     '<input type="search" id="pgTrazi" class="trazi" placeholder="Traži (ime, aktivnost, lokacija, datum, ZNS)…" value="' + esc(S.pgTrazi || '') + '"><div id="pgLista"></div>';
@@ -958,11 +973,7 @@ function pregledCrtaj(R) {
   $$('#pgSeg button').forEach(function (b) { b.onclick = function () { S.pgPrikaz = b.getAttribute('data-pg'); pregledCrtaj(R); }; });
   $('#pgTrazi').oninput = function () { S.pgTrazi = this.value; pregledLista(R); };
   pregledLista(R);
-  ekoCrtaj(R);
-  otisciIzKesa().then(function () {
-    dupliCrtaj(); zipCrtaj();
-    if (naMrezi() && !S.otisciRadi && (!S.otisciVrijeme || Date.now() - S.otisciVrijeme > 6 * 3600000)) dupliPokreni(false);
-  });
+  $('#pgZnsBtn').onclick = function () { S.pgZnsOtv = true; pregledZns(R); window.scrollTo(0, 0); };
 }
 function pregledLista(R) {
   var el = $('#pgLista'), q = norm(S.pgTrazi || ''), v = S.pgPrikaz, h = '';
