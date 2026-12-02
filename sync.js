@@ -196,6 +196,15 @@ ZP.obradi = function (q) {
     q.p.cid = q.cid;
     return ZP.api('dodajPrijave', q.p);
   }
+  if (q.tip === 'prijaveMjesec') {
+    q.p.cid = q.cid;
+    return ZP.api('prijaveMjesecIzListe', q.p).then(function (r) {
+      var ym = String(q.p.termin.datum).slice(0, 7);
+      return ZP.tx('kes', 'readwrite', function (s) { return s.delete('prijave_' + ym); })
+        .then(function () { return ZP.tx('kes', 'readwrite', function (s) { return s.delete('pregled'); }); })
+        .then(function () { return r; }, function () { return r; });
+    });
+  }
   if (q.tip === 'obrasci') return ZP.api('obrasciKorisnika', q.p);
   if (q.tip === 'kalendar') return ZP.api('kalendarSpremi', q.zapisi).then(function (r) {
     // termini tih mjeseci su se promijenili – Provedba i Prijave ih ponovno učitaju s Diska

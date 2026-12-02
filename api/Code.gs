@@ -55,7 +55,7 @@ var LOKACIJA_KRATICE = { 'MUH': 'MUH', 'Dubrava': 'DUB' };
 var ZZ_POCETAK_KES = null;
 function pocetakProjekta_() {
   if (ZZ_POCETAK_KES) return new Date(ZZ_POCETAK_KES);
-  var d = new Date(2026, 7, 1);
+  var d = new Date(2026, 4, 25);
   try {
     zpCitaj_('Postavke').redovi.forEach(function (r) {
       if (String(r['Ključ']).trim() !== 'POCETAK_PROJEKTA') return;

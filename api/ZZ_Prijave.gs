@@ -138,7 +138,7 @@ function zpDodajPrijave_(p) {
     zpCitaj_('Prijave').redovi.forEach(function (r) {
       if (String(r['ID termina'] || '') !== String(t.kljuc)) return;
       postojeci[String(r['ID korisnika'])] = true;
-      if (/potpisne liste/i.test(String(r['Napomena'] || '')) && String(r['Vrijeme prijave#t']) > zadnjeVrijeme) zadnjeVrijeme = String(r['Vrijeme prijave#t']);
+      if (/^Upisano s potpisne liste/i.test(String(r['Napomena'] || '')) && String(r['Vrijeme prijave#t']) > zadnjeVrijeme) zadnjeVrijeme = String(r['Vrijeme prijave#t']);
     });
 
     var potpisna = p.nacin !== 'rucno';
@@ -578,4 +578,97 @@ function zpOsobnaSpremi_(p) {
     if (!String(c.getValue()).trim()) c.setValue('DA – ' + Utilities.formatDate(new Date(), TZ, 'dd.MM.yyyy.') + ' (aplikacija)');
   } catch (e) {}
   return { id: f.getId(), naziv: naziv, url: f.getUrl() };
+}
+
+
+// ─── MJESEČNA PRIJAVA IZ POTPISNE LISTE ───
+/**
+ * Osobe s potpisne liste jednog termina (prva lista u mjesecu) prijavljuju se na sve odabrane termine tog mjeseca.
+ * Datum i vrijeme prijave = datum termina s liste, početak termina + 1–3 min po osobi (redom kao na listi).
+ * Na terminu s liste dobivaju „Dolazak: DA”, na ostalim terminima samo prijavu.
+ * Ako osoba već ima prijavu na neki termin (npr. s ranije liste), ta se prijava ne dira – vrijedi prva.
+ * p = { termin: t, korisnici: ['ID', …], novi: [{ime, prezime, god}], termini: ['ID termina', …], cid }
+ * → { osoba, dodano, preskoceno, novihKorisnika, termina }
+ */
+function zzPrijaveMjesecIzListe_(p) {
+  p = p || {};
+  var t = p.termin;
+  if (!t || !t.kljuc || !t.datum) throw new Error('Nije odabran termin potpisne liste.');
+  var cache = CacheService.getScriptCache();
+  if (p.cid) { var b = cache.get('pm_' + p.cid); if (b) return JSON.parse(b); }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Sustav je zauzet, pokušajte ponovno.');
+  var rez;
+  try {
+    var kor = zpCitaj_('Korisnici'), poId = {};
+    kor.redovi.forEach(function (r) { poId[String(r['ID'])] = r; });
+    var ids = (p.korisnici || []).map(String), novihKorisnika = 0;
+    (p.novi || []).forEach(function (n) {
+      var ime = String(n.ime || '').trim(), prez = String(n.prezime || '').trim();
+      if (!ime || !prez) return;
+      var isti = kor.redovi.filter(function (r) { return zpNorm_(r['Ime']) === zpNorm_(ime) && zpNorm_(r['Prezime']) === zpNorm_(prez); })[0];
+      if (isti) { ids.push(String(isti['ID'])); return; }
+      var id = zpNoviIdKorisnika_(kor.redovi);
+      var red = { 'ID': id, 'Ime': ime, 'Prezime': prez, 'Datum rođenja': n.god ? String(n.god) : '', 'Županija': 'Grad Zagreb',
+        'Datum ulaska': zpPodne_(t.datum), 'Izvor': 'Potpisna lista – mjesečna prijava (mobilna aplikacija)', 'Status': 'AKTIVAN',
+        'Napomena': 'Upisano s potpisne liste ' + t.datum };
+      zpDodajRetke_('Korisnici', [red]);
+      red._red = 0; kor.redovi.push(red); poId[id] = red; ids.push(id); novihKorisnika++;
+    });
+
+    // termini mjeseca (uvijek uključen i termin s liste)
+    var ym = String(t.datum).slice(0, 7), pp = ym.split('-');
+    var zadnji = new Date(Number(pp[0]), Number(pp[1]), 0).getDate();
+    var sviT = {};
+    apiTermini(ym + '-01', ym + '-' + pad2_(zadnji)).forEach(function (x) { sviT[x.kljuc] = x; });
+    if (!sviT[t.kljuc]) sviT[t.kljuc] = t;
+    var ciljevi = [t.kljuc].concat((p.termini || []).map(String)).filter(function (k, i, a) { return a.indexOf(k) === i && sviT[k]; })
+      .map(function (k) { return sviT[k]; })
+      .sort(function (a, b) { return (a.datum + (a.pocetak || '')).localeCompare(b.datum + (b.pocetak || '')); });
+
+    var postojeci = {}, zadnjeVrijeme = '';
+    zpCitaj_('Prijave').redovi.forEach(function (r) {
+      var k = String(r['ID termina'] || '');
+      if (!k) return;
+      postojeci[k + '|' + String(r['ID korisnika'])] = true;
+      if (k === String(t.kljuc) && /^Upisano s potpisne liste/i.test(String(r['Napomena'] || '')) && String(r['Vrijeme prijave#t']) > zadnjeVrijeme) zadnjeVrijeme = String(r['Vrijeme prijave#t']);
+    });
+
+    var sek = zpMinute_(zadnjeVrijeme || t.pocetak || '08:00') * 60 + (zadnjeVrijeme ? Number(zadnjeVrijeme.split(':')[2] || 0) : 0);
+    var datumListe = zpPodne_(t.datum);
+    var dl = String(t.datum).split('-'), datumTxt = Number(dl[2]) + '.' + Number(dl[1]) + '.' + dl[0] + '.';
+    var redovi = [], preskoceno = 0, vidjeno = {}, osoba = 0;
+    ids.forEach(function (idK) {
+      if (vidjeno[idK]) return;
+      vidjeno[idK] = true;
+      var r = poId[idK];
+      if (!r) { preskoceno++; return; }
+      osoba++;
+      sek += 60 + Math.floor(Math.random() * 121);          // 1–3 minute razmaka, redom kao na listi
+      var vrijemePr = pad2_(Math.floor(sek / 3600) % 24) + ':' + pad2_(Math.floor(sek / 60) % 60) + ':' + pad2_(sek % 60);
+      ciljevi.forEach(function (tt) {
+        if (postojeci[tt.kljuc + '|' + idK]) { preskoceno++; return; }
+        postojeci[tt.kljuc + '|' + idK] = true;
+        var naListi = String(tt.kljuc) === String(t.kljuc);
+        var o = {
+          'ID prijave': 'PL-' + tt.kljuc + '-' + idK, 'Datum prijave': datumListe, 'Vrijeme prijave': vrijemePr,
+          'ID korisnika': idK, 'Ime': r['Ime'], 'Prezime': r['Prezime'], 'Datum rođenja': r['Datum rođenja'],
+          'OIB': String(r['OIB'] || ''), 'Telefon': String(r['Telefon'] || ''),
+          'ID termina': tt.kljuc, 'Šifra': tt.sifra, 'Aktivnost': tt.aktivnost, 'Datum termina': zpPodne_(tt.datum),
+          'Vrijeme termina': (tt.pocetak || '') + (tt.zavrsetak && tt.zavrsetak !== tt.pocetak ? '–' + tt.zavrsetak : ''),
+          'Lokacija': tt.lokacija, 'Mjesto održavanja': tt.mjesto || '', 'QR lokacija': tt.lokacija,
+          'Privola': 'na ispisanoj prijavnici', 'Uređaj': 'Mobilna aplikacija (koordinatorica)',
+          'Napomena': naListi ? 'Upisano s potpisne liste' : 'Mjesečna prijava s potpisne liste ' + datumTxt
+        };
+        if (naListi) o['Dolazak'] = 'DA';
+        redovi.push(o);
+      });
+    });
+    zpDodajRetke_('Prijave', redovi);
+    rez = { osoba: osoba, dodano: redovi.length, preskoceno: preskoceno, novihKorisnika: novihKorisnika, termina: ciljevi.length };
+    if (p.cid) cache.put('pm_' + p.cid, JSON.stringify(rez), 21600);
+  } finally {
+    lock.releaseLock();
+  }
+  return rez;
 }

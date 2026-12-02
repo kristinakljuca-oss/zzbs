@@ -53,6 +53,7 @@ function zpApiFunkcije_() {
     korisnici: zpKorisniciPopis_,
     prijaveMjeseca: zpPrijaveMjeseca_,
     dodajPrijave: zpDodajPrijave_,
+    prijaveMjesecIzListe: zzPrijaveMjesecIzListe_,
     prijaviOsobu: zpPrijaviOsobu_,
     aktivnostiPrijave: zpAktivnostiPrijave_,
     // Pregled i hodogram
@@ -71,7 +72,7 @@ function zpApiFunkcije_() {
   };
 }
 
-var ZP_VERZIJA = '2026-12-01 ZZBS';
+var ZP_VERZIJA = '2026-12-02 ZZBS';
 
 // postaviPristupniKljuc: u ZZ_Postavljanje.gs
 

@@ -49,7 +49,7 @@ var ZZ_POSTAVKE = [
   ['KODNI_BROJ', 'SF.3.4.08.06.0096', ''],
   ['PROVODITELJ', 'Matica umirovljenika Hrvatske, Preradovićeva 33/3, Zagreb', ''],
   ['CILJNA_SKUPINA', 'starije osobe 55+ i umirovljenici', ''],
-  ['POCETAK_PROJEKTA', '2026-08-01', 'Početak provedbe (GGGG-MM-DD) – iz njega se računaju ZNS razdoblja, mjeseci i projektne godine. PROVJERITI!'],
+  ['POCETAK_PROJEKTA', '2026-05-25', 'Početak provedbe (GGGG-MM-DD) – iz njega se računaju ZNS razdoblja, mjeseci i projektne godine.'],
   ['TRAJANJE_MJ', '33', 'Trajanje provedbe u mjesecima'],
   ['MAPA_PRIJAVNICE_ID', '', 'Neobavezno: ID mape za mjesečne prijavnice (inače „3. Prijavnice za potpis”)']
 ];
