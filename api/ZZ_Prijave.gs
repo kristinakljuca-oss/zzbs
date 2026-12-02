@@ -68,7 +68,8 @@ function zpKorisniciPopis_() {
     return r['ID'] && String(r['Status'] || '').trim().toUpperCase() !== 'NEAKTIVAN';
   }).map(function (r) {
     return { id: String(r['ID']), ime: String(r['Ime'] || '').trim(), prezime: String(r['Prezime'] || '').trim(),
-      god: zpGod_(r['Datum rođenja'], r['Datum rođenja#t']), naselje: String(r['Naselje'] || '').trim(), tel: String(r['Telefon'] || '').trim() };
+      god: zpGod_(r['Datum rođenja'], r['Datum rođenja#t']), naselje: String(r['Naselje'] || '').trim(), tel: String(r['Telefon'] || '').trim(),
+      bezOsobne: /^NEMA/i.test(String(r['Osobna iskaznica (foto)'] || '').trim()) };
   }).sort(function (a, b) { return (a.prezime + ' ' + a.ime).localeCompare(b.prezime + ' ' + b.ime, 'hr'); });
 }
 
@@ -129,7 +130,8 @@ function zpDodajPrijave_(p) {
       if (isti) { ids.push(String(isti['ID'])); return; }
       var id = zpNoviIdKorisnika_(kor.redovi);
       var red = { 'ID': id, 'Ime': ime, 'Prezime': prez, 'Datum rođenja': n.god ? String(n.god) : '', 'Naselje': n.naselje || '',
-        'Izvor': 'Potpisna lista (mobilna aplikacija)', 'Status': 'AKTIVAN', 'Napomena': 'Upisano s potpisne liste ' + t.datum };
+        'Izvor': 'Potpisna lista (mobilna aplikacija)', 'Status': 'AKTIVAN', 'Napomena': 'Upisano s potpisne liste ' + t.datum,
+        'Osobna iskaznica (foto)': 'NEMA – donijeti osobnu' };
       zpDodajRetke_('Korisnici', [red]);
       red._red = 0; kor.redovi.push(red); poId[id] = red; ids.push(id); novihKorisnika++;
     });
@@ -392,7 +394,8 @@ function zpPrijaviOsobu_(p) {
           'OIB': String(p.novi.oib || '').replace(/\D/g, ''), 'Spol': p.novi.spol === 'Z' ? 'Žensko' : p.novi.spol === 'M' ? 'Muško' : '',
           'Adresa': String(p.novi.adresa || '').trim(), 'Županija': 'Grad Zagreb',
           'Naselje': p.novi.naselje || '', 'Telefon': String(p.telefon || ''), 'Datum ulaska': zpPodne_(p.datum), 'Vrijeme zaprimanja': p.vrijeme || '',
-          'Izvor': 'Prijava na aktivnosti (mobilna aplikacija)', 'Status': 'AKTIVAN', 'Napomena': 'Upisano pri prijavi ' + p.datum };
+          'Izvor': 'Prijava na aktivnosti (mobilna aplikacija)', 'Status': 'AKTIVAN', 'Napomena': 'Upisano pri prijavi ' + p.datum,
+          'Osobna iskaznica (foto)': p.imaOsobnu ? '' : 'NEMA – donijeti osobnu' };
         zpDodajRetke_('Korisnici', [r]); novi = true;
       }
     }
@@ -575,7 +578,8 @@ function zpOsobnaSpremi_(p) {
     for (var j = 0; j < zag.length; j++) if (/osobna/i.test(zag[j]) && !/broj|br\./i.test(zag[j])) { ix = j; break; }
     if (ix < 0) { ix = kor.sh.getLastColumn(); kor.sh.getRange(1, ix + 1).setValue('Osobna iskaznica (foto)'); }
     var c = kor.sh.getRange(r._red, ix + 1);
-    if (!String(c.getValue()).trim()) c.setValue('DA – ' + Utilities.formatDate(new Date(), TZ, 'dd.MM.yyyy.') + ' (aplikacija)');
+    var stara = String(c.getValue()).trim();
+    if (!stara || /^NEMA/i.test(stara)) c.setValue('DA – ' + Utilities.formatDate(new Date(), TZ, 'dd.MM.yyyy.') + ' (aplikacija)');
   } catch (e) {}
   return { id: f.getId(), naziv: naziv, url: f.getUrl() };
 }
@@ -611,7 +615,7 @@ function zzPrijaveMjesecIzListe_(p) {
       var id = zpNoviIdKorisnika_(kor.redovi);
       var red = { 'ID': id, 'Ime': ime, 'Prezime': prez, 'Datum rođenja': n.god ? String(n.god) : '', 'Županija': 'Grad Zagreb',
         'Datum ulaska': zpPodne_(t.datum), 'Izvor': 'Potpisna lista – mjesečna prijava (mobilna aplikacija)', 'Status': 'AKTIVAN',
-        'Napomena': 'Upisano s potpisne liste ' + t.datum };
+        'Napomena': 'Upisano s potpisne liste ' + t.datum, 'Osobna iskaznica (foto)': 'NEMA – donijeti osobnu' };
       zpDodajRetke_('Korisnici', [red]);
       red._red = 0; kor.redovi.push(red); poId[id] = red; ids.push(id); novihKorisnika++;
     });
@@ -671,4 +675,123 @@ function zzPrijaveMjesecIzListe_(p) {
     lock.releaseLock();
   }
   return rez;
+}
+
+// ─── PREPOZNAVANJE IMENA S POTPISNE LISTE (Google OCR) ───
+/**
+ * Fotografija ili PDF potpisne liste → tekst (Google Drive OCR, hrvatski) → osobe s liste usporedi s bazom korisnika.
+ * Privremeni Google dokument odmah se briše. b64 = sadržaj datoteke (base64), mime = image/jpeg | image/png | application/pdf
+ * → { tekst, osobe: [{ ime, prezime, korisnik: {id, ime, prezime} | null, sigurnost: 0–1 }] }
+ */
+function zzOcrListe_(b64, mime) {
+  if (!b64) throw new Error('Nema slike potpisne liste.');
+  var tok = ScriptApp.getOAuthToken(), granica = 'zzbs' + Date.now();
+  var meta = JSON.stringify({ name: 'ZZBS_ocr_privremeno_' + Date.now(), mimeType: 'application/vnd.google-apps.document' });
+  var bajt = Utilities.base64Decode(b64);
+  var tijelo = Utilities.newBlob('--' + granica + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + granica + '\r\nContent-Type: ' + (mime || 'image/jpeg') + '\r\n\r\n').getBytes()
+    .concat(bajt).concat(Utilities.newBlob('\r\n--' + granica + '--').getBytes());
+  var r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&ocrLanguage=hr&fields=id', {
+    method: 'post', contentType: 'multipart/related; boundary=' + granica, payload: tijelo,
+    headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true });
+  if (r.getResponseCode() >= 300) throw new Error('Prepoznavanje teksta nije uspjelo (' + r.getResponseCode() + ').');
+  var id = JSON.parse(r.getContentText()).id, tekst = '';
+  try {
+    var e = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=text/plain',
+      { headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true });
+    tekst = e.getContentText('UTF-8');
+  } finally {
+    try { UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id, { method: 'delete', headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true }); } catch (x) {}
+  }
+  return { tekst: tekst, osobe: zzOsobeIzTeksta_(tekst), zaglavlje: zzZaglavljeListe_(tekst) };
+}
+
+/** Iz teksta potpisne liste čita šifru aktivnosti, datum, vrijeme i mjesto (zaglavlje Majinih potpisnih lista). */
+function zzZaglavljeListe_(tekst) {
+  var t = String(tekst || ''), z = {};
+  var s = t.match(/\bA\s?\.?\s?(\d)(?:\s?\.\s?(\d))?(?:\s?\.\s?(\d))?(?:\s?\.\s?(\d))?\.?\s?([a-cA-C])?\b/);
+  if (s) z.sifra = 'A.' + [s[1], s[2], s[3], s[4]].filter(function (x) { return x; }).join('.') + (s[5] ? '.' + s[5].toUpperCase() : '');
+  var d = t.match(/(\d{1,2})\s?\.\s?(\d{1,2})\s?\.\s?(20\d{2})/);
+  if (d) z.datum = d[3] + '-' + pad2_(+d[2]) + '-' + pad2_(+d[1]);
+  var v = t.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s?[-–]\s?(\d{1,2})(?:[:.](\d{2}))?\s?(?:h|sati)?\b/);
+  if (v && +v[1] < 24 && +v[3] < 24 && +v[3] > +v[1]) { z.od = pad2_(+v[1]) + ':' + (v[2] || '00'); z.do = pad2_(+v[3]) + ':' + (v[4] || '00'); }
+  if (/Dubrav|Gavazz/i.test(t)) z.lokacija = 'Dubrava'; else if (/Prerado|MUH|33\s?\/?\s?3|3313/i.test(t)) z.lokacija = 'MUH';
+  var n = t.match(/A\.?\d[\d.]*\s?[a-cA-C]?\s+([A-ZČĆŽŠĐ][A-ZČĆŽŠĐ \-]{4,})/);
+  if (n) z.naziv = n[1].trim();
+  return z;
+}
+
+// ─── PREGLED MAPA NA DISKU (za uvoz dosadašnje dokumentacije) ───
+/** Stablo mape: mape i datoteke (naziv, vrsta, veličina, izmjena, id) do zadane dubine; najviše ~4000 stavki. */
+function zzStablo_(folderId, dubina) {
+  dubina = Math.min(Number(dubina) || 4, 8);
+  var n = 0, MAX = 4000;
+  var hodaj = function (f, d) {
+    var o = { n: f.getName(), id: f.getId(), m: [], d: [] };
+    if (d <= 0 || n > MAX) return o;
+    var fi = f.getFiles();
+    while (fi.hasNext() && n < MAX) { var x = fi.next(); n++; o.d.push({ n: x.getName(), id: x.getId(), t: x.getMimeType().replace('application/vnd.openxmlformats-officedocument.', '').replace('application/vnd.google-apps.', 'g.'), s: x.getSize(), u: Utilities.formatDate(x.getDateCreated(), TZ, 'yyyy-MM-dd') }); }
+    var fo = f.getFolders();
+    while (fo.hasNext() && n < MAX) { n++; o.m.push(hodaj(fo.next(), d - 1)); }
+    return o;
+  };
+  return hodaj(DriveApp.getFolderById(folderId), dubina);
+}
+
+
+function zzSlicnost_(a, b) {
+  a = zpNorm_(a); b = zpNorm_(b);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  var m = a.length, n = b.length, d = [], i, j;
+  for (i = 0; i <= m; i++) { d[i] = [i]; }
+  for (j = 1; j <= n; j++) d[0][j] = j;
+  for (i = 1; i <= m; i++) for (j = 1; j <= n; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+  return 1 - d[m][n] / Math.max(m, n);
+}
+
+/** Iz teksta potpisne liste izdvaja osobe (redom kao na listi) i traži ih u bazi korisnika.
+ *  Google OCR tablicu obično čita po stupcima: prvo sva imena (stupac IME), zatim sva prezimena (stupac PREZIME) –
+ *  zato se imena i prezimena spajaju po redoslijedu. Ako zaglavlja nema, uzimaju se susjedni parovi riječi. */
+function zzOsobeIzTeksta_(tekst) {
+  var sve = String(tekst || '').replace(/\r/g, '').split(/\s+/).map(function (w) { return w.replace(/^[^A-Za-zČĆŽŠĐčćžšđ0-9]+|[^A-Za-zČĆŽŠĐčćžšđ0-9.]+$/g, ''); }).filter(String);
+  var jeRijec = function (w) { return w.length >= 2 && /^[A-Za-zČĆŽŠĐčćžšđ]+$/.test(w); };
+  var jeVelika = function (w) { return w === w.toUpperCase(); };
+  var zabrana = /^(ime|prezime|kontakt|potpis|br|datum|mjesto|trajanje|potpisna|lista|proveditelja|provoditelja)$/i;
+  var nadji = function (re, od) { for (var i = od || 0; i < sve.length; i++) if (re.test(sve[i])) return i; return -1; };
+  var parovi = [];
+  var iP = nadji(/^PREZIME$/i), iK = iP >= 0 ? nadji(/^(Kontakt|POTPIS)$/i, iP + 1) : -1;
+  if (iP >= 0 && iK > iP) {
+    var iB = -1; for (var i = iP - 1; i >= 0; i--) if (/^Br\.?$/i.test(sve[i])) { iB = i; break; }
+    if (iB < 0) iB = Math.max(0, nadji(/^IME$/i) - 12);
+    var imena = sve.slice(iB + 1, iP).filter(function (w) { return jeRijec(w) && jeVelika(w) && !zabrana.test(w); });
+    var prez = sve.slice(iP + 1, iK).filter(function (w) { return jeRijec(w) && !zabrana.test(w); });
+    for (i = 0; i < Math.max(imena.length, prez.length); i++) parovi.push([imena[i] || '', prez[i] || '']);
+  }
+  if (!parovi.length) {
+    var r = sve.filter(function (w) { return jeRijec(w) && jeVelika(w) && w.length >= 3 && !zabrana.test(w); });
+    for (i = 0; i + 1 < r.length; i += 2) parovi.push([r[i], r[i + 1]]);
+  }
+  var kor = zpCitaj_('Korisnici').redovi.filter(function (x) { return x['ID'] && x['Ime'] && x['Prezime']; });
+  var vel = function (w) { w = String(w || '').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
+  var osobe = [], vidjeni = {};
+  parovi.forEach(function (p) {
+    var a = p[0], b = p[1];
+    if (!a && !b) return;
+    var naj = null, najS = 0;
+    kor.forEach(function (x) {
+      var s1 = a && b ? (zzSlicnost_(a, x['Ime']) + zzSlicnost_(b, x['Prezime'])) / 2 : zzSlicnost_(a || b, a ? x['Ime'] : x['Prezime']) * 0.8;
+      var s2 = a && b ? (zzSlicnost_(b, x['Ime']) + zzSlicnost_(a, x['Prezime'])) / 2 : 0;
+      var sc = Math.max(s1, s2);
+      if (sc > najS) { najS = sc; naj = x; }
+    });
+    if (naj && najS >= 0.72 && !vidjeni[naj['ID']]) {
+      vidjeni[naj['ID']] = true;
+      osobe.push({ ime: String(naj['Ime']), prezime: String(naj['Prezime']), korisnik: { id: String(naj['ID']), ime: String(naj['Ime']), prezime: String(naj['Prezime']) }, sigurnost: Math.round(najS * 100) / 100, procitano: (a + ' ' + b).trim() });
+    } else if (!naj || najS < 0.72) {
+      osobe.push({ ime: vel(a), prezime: vel(b), korisnik: null, sigurnost: Math.round(najS * 100) / 100, procitano: (a + ' ' + b).trim(),
+        slicno: naj && najS >= 0.5 ? { id: String(naj['ID']), ime: String(naj['Ime']), prezime: String(naj['Prezime']) } : null });
+    }
+  });
+  return osobe;
 }

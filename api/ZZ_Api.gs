@@ -54,6 +54,8 @@ function zpApiFunkcije_() {
     prijaveMjeseca: zpPrijaveMjeseca_,
     dodajPrijave: zpDodajPrijave_,
     prijaveMjesecIzListe: zzPrijaveMjesecIzListe_,
+    ocrListe: zzOcrListe_,
+    stabloMape: zzStablo_,
     prijaviOsobu: zpPrijaviOsobu_,
     aktivnostiPrijave: zpAktivnostiPrijave_,
     // Pregled i hodogram
@@ -149,7 +151,7 @@ function zpNapomena_(t, tekst, cid) {
   var h = [];
   h.push('<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;font-size:11pt;color:#111;">');
   h.push(zpZaglavljeHtml_());
-  h.push('<div style="font-size:15pt;font-weight:bold;text-align:center;margin:14px 0 10px;color:#5B2A1A;">NAPOMENA / OBRAZLOŽENJE UZ PROVEDBU AKTIVNOSTI</div>');
+  h.push('<div style="font-size:15pt;font-weight:bold;text-align:center;margin:14px 0 10px;color:#5B2A1A;">NAPOMENA UZ AKTIVNOST</div>');
   h.push('<table style="width:100%;border-collapse:collapse;font-size:10.5pt;">');
   h.push(red('Projekt', 'Zajedno za bolje sutra (SF.3.4.08.06.0096)'));
   h.push(red('Aktivnost', (t.sifra ? t.sifra + ' ' : '') + (t.aktivnost || '')));
@@ -157,11 +159,9 @@ function zpNapomena_(t, tekst, cid) {
   h.push(red('Lokacija', (t.lokacija || '') + (t.mjesto ? ', ' + t.mjesto : '')));
   if (t.voditelj) h.push(red('Voditelj/ica prema planu', t.voditelj));
   h.push('</table>');
-  h.push('<div style="font-weight:bold;margin:16px 0 6px;">Obrazloženje</div>');
-  h.push('<div style="border:1px solid #999;padding:10px 12px;min-height:180px;white-space:pre-wrap;">' + zpEsc_(tekst).replace(/\n/g, '<br>') + '</div>');
-  h.push('<table style="width:100%;margin-top:28px;font-size:10.5pt;"><tr>' +
-    '<td style="width:50%;">Mjesto i datum: Zagreb, ' + Utilities.formatDate(new Date(), TZ, 'd.M.yyyy.') + '</td>' +
-    '<td style="width:50%;text-align:center;">Koordinatorica projekta<br><br>_______________________________</td></tr></table>');
+  h.push('<div style="font-weight:bold;margin:16px 0 6px;">Napomena</div>');
+  h.push('<div style="border:1px solid #999;padding:10px 12px;min-height:120px;white-space:pre-wrap;">' + zpEsc_(tekst).replace(/\n/g, '<br>') + '</div>');
+  h.push('<div style="margin-top:14px;font-size:9.5pt;color:#555;">Upisano: ' + Utilities.formatDate(new Date(), TZ, 'd.M.yyyy. HH:mm') + '</div>');
   h.push(zpPodnozjeHtml_());
   h.push('</body></html>');
   var pdf = Utilities.newBlob(h.join(''), 'text/html', 'n.html').getAs('application/pdf').setName(naziv);
