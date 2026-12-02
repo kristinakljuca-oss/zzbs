@@ -249,3 +249,11 @@ input.trazi { width: 100%; min-height: 46px; border-radius: 12px; border: 1px so
 table.pgT { border-collapse: collapse; width: 100%; font-size: 13px; }
 table.pgT th, table.pgT td { border-bottom: 1px solid var(--line); padding: 6px; text-align: left; vertical-align: top; }
 table.pgT th { color: var(--muted); font-weight: 700; font-size: 12px; }
+/* tekst za eKoheziju */
+.ekoBlok { border-top: 1px solid rgba(0,0,0,.08); padding-top: 10px; margin-top: 12px; }
+.ekoBlok h4 { margin: 0 0 8px; font-size: 15px; }
+.ekoPolje { margin-bottom: 10px; }
+.ekoZag { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ekoPolje textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; line-height: 1.45; padding: 8px 10px; border: 1px solid rgba(0,0,0,.15); border-radius: 10px; background: #fffdf8; resize: vertical; }
+.btn.sm { min-height: 38px; padding: 6px 12px; font-size: 14px; border-radius: 10px; }
+#pgEko .btnrow { display: flex; flex-wrap: wrap; gap: 8px; }

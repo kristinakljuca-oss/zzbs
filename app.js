@@ -3,7 +3,7 @@
    Kalendar aktivnosti · Provedba aktivnosti · Komunikacija i vidljivost · Prijave na aktivnosti
    Sve se sprema na mobitel i šalje na Drive kad ima interneta.
    ═══════════════════════════════════════════════════════════════════════ */
-var VERZIJA_APP = 'zzbs-2026-12-02h';
+var VERZIJA_APP = 'zzbs-2026-12-02i';
 var DANI = ['nedjelja', 'ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota'];
 var MJ = ['siječanj', 'veljača', 'ožujak', 'travanj', 'svibanj', 'lipanj', 'srpanj', 'kolovoz', 'rujan', 'listopad', 'studeni', 'prosinac'];
 var MJ_GEN = ['siječnja', 'veljače', 'ožujka', 'travnja', 'svibnja', 'lipnja', 'srpnja', 'kolovoza', 'rujna', 'listopada', 'studenoga', 'prosinca'];
@@ -931,6 +931,7 @@ function pregledCrtaj(R) {
     return '<span class="chip gold">' + esc(z) + ': ' + zns[z] + '</span>'; }).join('') + '</div><p class="muted small">' +
     (R.P.znsStupci && R.P.znsStupci.length ? 'Iz stupca „' + esc(R.P.znsStupci.join('”, „')) + '” lista Korisnici; gdje je prazno, ZNS je izračunat po prvom sudjelovanju.' :
       'ZNS je izračunat po datumu prvog sudjelovanja (razdoblja po 3 mjeseca od početka provedbe). Za stvarni upis koristite stupac „ZNS” u listu Korisnici.') + '</p></div>';
+  h += '<div class="card" id="pgEko"></div>';
   h += '<div class="seg" id="pgSeg">' + [['radionice', 'Radionice'], ['polaznici', 'Polaznici'], ['aktivnosti', 'Po aktivnosti'], ['mjeseci', 'Po mjesecu']].map(function (x) {
     return '<button type="button" data-pg="' + x[0] + '" class="' + (S.pgPrikaz === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
     '<input type="search" id="pgTrazi" class="trazi" placeholder="Traži (ime, aktivnost, lokacija, datum, ZNS)…" value="' + esc(S.pgTrazi || '') + '"><div id="pgLista"></div>';
@@ -938,6 +939,7 @@ function pregledCrtaj(R) {
   $$('#pgSeg button').forEach(function (b) { b.onclick = function () { S.pgPrikaz = b.getAttribute('data-pg'); pregledCrtaj(R); }; });
   $('#pgTrazi').oninput = function () { S.pgTrazi = this.value; pregledLista(R); };
   pregledLista(R);
+  ekoCrtaj(R);
 }
 function pregledLista(R) {
   var el = $('#pgLista'), q = norm(S.pgTrazi || ''), v = S.pgPrikaz, h = '';
@@ -978,6 +980,173 @@ function pregledLista(R) {
       '</tbody></table></div><p class="muted small">ZNS stupac pokazuje u koji ZNS ulazi mjesec prema Planu ZNS (razdoblja po kalendarskim mjesecima).</p>';
   }
   el.innerHTML = h;
+}
+
+/* ═══ TEKST ZA eKOHEZIJU (zrcali tekstove iz ZNS-a po aktivnostima) ═══ */
+function znsOdDo(n) {
+  var od = pmPocetak(3 * n - 2), doo = pmPocetak(3 * n + 1); doo.setDate(doo.getDate() - 1);
+  return { od: ymd(od), do: ymd(doo), tekst: od.getDate() + '.' + (od.getMonth() + 1) + '.' + od.getFullYear() + '. – ' + doo.getDate() + '.' + (doo.getMonth() + 1) + '.' + doo.getFullYear() + '.' };
+}
+/** Hrvatski oblik: 1 radionica, 2–4 radionice, 5+ radionica. */
+function hrBr(n, a, b, c) { var d = n % 10, s = n % 100; return n + ' ' + (d === 1 && s !== 11 ? a : d >= 2 && d <= 4 && (s < 12 || s > 14) ? b : c); }
+function hrGl(n, a, b, c) { var d = n % 10, s = n % 100; return d === 1 && s !== 11 ? a : d >= 2 && d <= 4 && (s < 12 || s > 14) ? b : c; }
+function kD(s) { var d = odYmd(s); return d.getDate() + '.' + (d.getMonth() + 1) + '.'; }
+/** Termin ulazi u izvješće samo ako ima evidenciju (potpisna lista / status u Provedbi). Uvezene zbirne liste info kutka (bez -R) ne broje se dvaput. */
+function ekoTermini(R) {
+  var ima = {}; R.odrzani.forEach(function (t) { if (/-R\d+/.test(t.k)) ima[t.s + '|' + t.d] = 1; });
+  return R.odrzani.filter(function (t) {
+    if (!(t.st || t.pl > 0 || (t.polaznici || []).length)) return false;
+    if (/^H-/.test(t.k) && !/-R\d+/.test(t.k) && ima[t.s + '|' + t.d] && /^A[67]/.test(t.s)) return false;
+    return true;
+  });
+}
+function ekoIzracun(R, n) {
+  var z = znsOdDo(n), sve = ekoTermini(R);
+  var uZns = function (t) { return t.d >= z.od && t.d <= z.do; };
+  var doKraja = function (t) { return t.d <= z.do; };
+  var odg = function (re) { return function (t) { return re.test(String(t.s || '')); }; };
+  var osobe = function (L) { var o = {}; L.forEach(function (t) { (t.polaznici || []).forEach(function (id) { o[id] = 1; }); }); return Object.keys(o).length; };
+  var ciklusi = function (L, re) {
+    var c = {}, prije = {};
+    L.forEach(function (t) { var m = String(t.k).match(/-C(\d+)/); if (m) c[m[1]] = 1; });
+    sve.filter(function (t) { return re.test(t.s) && t.d < z.od; }).forEach(function (t) { var m = String(t.k).match(/-C(\d+)/); if (m) prije[m[1]] = 1; });
+    return Object.keys(c).map(Number).sort(function (a, b) { return a - b; }).map(function (x) { return { c: x, nast: !!prije[x] }; });
+  };
+  var poDat = function (a, b) { return (a.d + (a.v || '')).localeCompare(b.d + (b.v || '')); };
+  var stavka = function (re) { var L = sve.filter(uZns).filter(odg(re)).sort(poDat); return { L: L, n: L.length, p: osobe(L), cik: ciklusi(L, re), uk: sve.filter(doKraja).filter(odg(re)).length }; };
+  var bezEv = R.odrzani.filter(uZns).filter(function (t) { return sve.indexOf(t) < 0 && !(/^H-/.test(t.k)); }).length;
+  var kv = (R.P.kv || []).filter(function (x) { return x.d >= z.od && x.d <= z.do && x.kat !== 'sastanak' && !/^ra[cč]un/i.test(x.n || ''); });
+  var kvUk = (R.P.kv || []).filter(function (x) { return x.d <= z.do && x.kat !== 'sastanak' && !/^ra[cč]un/i.test(x.n || ''); }).length;
+  return {
+    n: n, z: z, bezEv: bezEv, kv: kv, kvUk: kvUk,
+    A1: stavka(/^A\.?1/),
+    a: stavka(/^A\.2\.1\.A$/), b: stavka(/^A\.2\.1\.B$/), c: stavka(/^A\.2\.1\.C$/),
+    nh: stavka(/^A\.2\.2\.1\.A$/), sr: stavka(/^A\.2\.2\.1\.B$/), gv: stavka(/^A\.2\.2\.1\.C$/),
+    iz: stavka(/^A\.2\.2\.A$/), kr: stavka(/^A\.2\.2\.B$/), jz: stavka(/^A\.2\.3/),
+    A2: stavka(/^A\.?2/), A3: stavka(/^A\.?6/), A4: stavka(/^A\.?7/),
+    up: (function () { var L = sve.filter(uZns).filter(odg(/^UP/)).sort(poDat); return { tj: L.filter(function (t) { return !/kvartal|partner/i.test(t.a); }), kv: L.filter(function (t) { return /kvartal|partner/i.test(t.a); }) }; })()
+  };
+}
+function ekoRez(x, cik) {
+  var t = 'U ovom izvještajnom razdoblju ' + hrGl(x.n, 'održana je ', 'održane su ', 'održano je ') + hrBr(x.n, 'radionica', 'radionice', 'radionica');
+  if (cik && x.cik.length) {
+    var nast = x.cik.filter(function (c) { return c.nast; }).map(function (c) { return c.c + '.'; });
+    var nov = x.cik.filter(function (c) { return !c.nast; }).map(function (c) { return c.c + '.'; });
+    var dio = [];
+    if (nast.length) dio.push('nastavak ' + nast.join(' i ') + ' ciklusa');
+    if (nov.length) dio.push(nov.length === 1 ? nov[0] + ' ciklus' : nov.slice(0, -1).join(', ') + ' i ' + nov[nov.length - 1] + ' ciklus');
+    t += ' (' + dio.join(', ') + ')';
+  }
+  return t + ' s ukupno ' + (x.p ? hrBr(x.p, 'korisnikom', 'korisnika', 'korisnika') : '[X] korisnika') + '.';
+}
+/** Blokovi teksta po aktivnostima eKohezije (Aktivnost 1–6). */
+function ekoBlokovi(E) {
+  var B = [], upoz = [];
+  var bezPol = [], nemaP = function (naziv, x) { if (x.n && !x.p) bezPol.push(naziv); };
+  // A1
+  var a1 = E.A1.n ? 'U cilju povećanja kapaciteta osoblja Matice umirovljenika Hrvatske kao OCD, odnosno unaprjeđenja znanja i vještina zaposlenih osoba i/ili volontera MUH-a, u ovom izvještajnom razdoblju ' + hrGl(E.A1.n, 'održana je ', 'održane su ', 'održano je ') + hrBr(E.A1.n, 'radionica izobrazbe', 'radionice izobrazbe', 'radionica izobrazbe') + ': ' +
+    E.A1.L.map(function (t) { return t.a + ' (' + kD(t.d) + ')'; }).join('; ') + '.' : 'U ovom izvještajnom razdoblju nisu održane izobrazbe.';
+  B.push({ id: 'A1', naslov: 'Aktivnost 1 (A1) – Edukacije OCD-a za provedbu Programa aktivnog starenja', polja: [
+    { l: 'Status napretka', t: a1 },
+    { l: 'Mjerljivi ishod – status napretka, obrazloženje', t: (E.A1.n ? 'U ovom izvještajnom razdoblju ' + hrGl(E.A1.n, 'provedena je ', 'provedene su ', 'provedeno je ') + hrBr(E.A1.n, 'edukacija', 'edukacije', 'edukacija') + ' za provedbu Programa aktivnog starenja.' : 'U ovom izvještajnom razdoblju nisu provedene edukacije za provedbu Programa aktivnog starenja.') + ' Od početka provedbe ukupno ' + hrGl(E.A1.uk, 'je provedena ', 'su provedene ', 'je provedeno ') + E.A1.uk + ' od 7 planiranih.' }],
+    kol: E.A1.uk, kolZns: E.A1.n });
+  // A2
+  var r = [];
+  if (E.a.n || E.b.n || E.c.n) {
+    r.push('2.1. INFORMATIČKA PISMENOST- provedba informatičkih radionica za osobe starije životne dobi/ umirovljenike, uz sudjelovanje temeljem javnog poziva.');
+    if (E.a.n) { r.push('a. POČETNI TEČAJ INFORMATIKE provodi se u ciklusima od 5 radionica u trajanju od 2 sata. Teme: osnovni rad na računalu, korištenje aplikacija, alata za komunikaciju na daljinu te pametnih telefona. ' + ekoRez(E.a, 1)); nemaP('Početni tečaj', E.a); }
+    if (E.b.n) { r.push('b. NAPREDNI TEČAJ - ciklusi od 5 radionica u trajanju od 2 sata. Teme: napredna uporaba računala i pametnih telefona, obrada dig. fotografije, digitalni sadržaj. ' + ekoRez(E.b, 1)); nemaP('Napredni tečaj', E.b); }
+    if (E.c.n) { r.push('c. RADIONICE KORIŠTENJA PAMETNIH UREĐAJA- 5 radionica u trajanju od 1 sata po ciklusu. ' + ekoRez(E.c, 1)); nemaP('Pametni uređaji', E.c); }
+  }
+  if (E.nh.n || E.sr.n || E.gv.n) {
+    r.push('AKTIVNOST 2.2.1.');
+    if (E.nh.n) { r.push('TEČAJ NORDIJSKOG HODANJA - organizira se kroz 8 radionica po ciklusu u trajanju od 1 sata. ' + ekoRez(E.nh, 1)); nemaP('Nordijsko hodanje', E.nh); }
+    if (E.sr.n) { r.push('SPORTSKO-REKREATIVNE RADIONICE- starije osobe i umirovljenici se na aktivnostima bave rekreativno sportom te održavaju svoje psihofizičke sposobnosti. ' + ekoRez(E.sr)); nemaP('Sportsko-rekreativne radionice', E.sr); }
+    if (E.gv.n) { r.push('GRUPNE VJEŽBE- organizirane radionice vježbanja i fitnesa. ' + ekoRez(E.gv)); nemaP('Grupne vježbe', E.gv); }
+  }
+  if (E.iz.n || E.kr.n) {
+    r.push('AKTIVNOST 2.2.2.');
+    if (E.iz.n) { r.push('JEDNODNEVNI IZLET- vođeni izlet na povijesnu lokaciju u RH. Izlet je održan ' + E.iz.L.map(function (t) { return kD(t.d) + t.d.slice(0, 4) + '.'; }).join(', ') + ' s ukupno ' + (E.iz.p ? hrBr(E.iz.p, 'korisnikom', 'korisnika', 'korisnika') : '[X] korisnika') + '.'); nemaP('Jednodnevni izlet', E.iz); }
+    if (E.kr.n) { r.push('KREATIVNE RADIONICE- organizirane aktivnosti razvoja kreativnosti i „uradi sam” principa kroz razne kreativne metode i alate. ' + ekoRez(E.kr)); nemaP('Kreativne radionice', E.kr); }
+  }
+  if (E.jz.n) { r.push('AKTIVNOST 2.2.3.'); r.push('JAVNA ZDRAVSTVENA MANIFESTACIJA- aktivnosti uključuju mjerenje šećera i tlaka, preventivne preglede i predavanja. U ovom izvještajnom razdoblju ' + hrGl(E.jz.n, 'održana je ', 'održane su ', 'održano je ') + hrBr(E.jz.n, 'javnozdravstvena manifestacija', 'javnozdravstvene manifestacije', 'javnozdravstvenih manifestacija') + '.'); }
+  if (!r.length) r.push('U ovom izvještajnom razdoblju nema evidentiranih aktivnosti Programa aktivnog starenja.');
+  var g21 = E.a.n + E.b.n + E.c.n, g221 = E.nh.n + E.sr.n + E.gv.n, g222 = E.iz.n + E.kr.n;
+  var obr = 'U ovom izvještajnom razdoblju ' + hrGl(E.A2.n, 'održana je ', 'održane su ', 'održano je ') + hrBr(E.A2.n, 'aktivnost', 'aktivnosti', 'aktivnosti') + ' Programa aktivnog starenja (2.1. informatička pismenost: ' + g21 + '; 2.2.1.: ' + g221 + '; 2.2.2.: ' + g222 + '; 2.2.3.: ' + E.jz.n + ')' +
+    (E.A2.p ? ', u kojima je sudjelovalo ' + hrBr(E.A2.p, 'različita starija osoba i/ili umirovljenik', 'različite starije osobe i/ili umirovljenika', 'različitih starijih osoba i/ili umirovljenika') : ', u kojima je sudjelovalo [X] različitih starijih osoba i/ili umirovljenika') +
+    '. Od početka provedbe ukupno je održano ' + hrBr(E.A2.uk, 'aktivnost', 'aktivnosti', 'aktivnosti') + '.';
+  B.push({ id: 'A2', naslov: 'Aktivnost 2 (A2) – Program aktivnog starenja', polja: [{ l: 'Status napretka', t: r.join('\n') }, { l: 'Mjerljivi ishod – status napretka, obrazloženje', t: obr }], kol: E.A2.uk, kolZns: E.A2.n });
+  // A3 (u aplikaciji A6)
+  var a3 = 'Organizirana je provedba individualnog pravnog savjetovanja koju provodi kvalificirana pravnica. Aktivnost se odvija u prostorima Prijavitelja. Pravnica provodi aktivnosti individualnog savjetovanja jedan na jedan za starije osobe i/ili umirovljenike između ostalog u području nasljednog prava, imovinsko-pravnih odnosa, sklapanja ugovora o doživotnom i dosmrtnom uzdržavanju, ostvarivanju prava iz mirovinskog i zdravstvenog osiguranja, ostvarivanja prava na naknade i usluge u sustavu socijalne skrbi i dr.\n' +
+    'U ovom izvještajnom razdoblju ' + hrGl(E.A3.n, 'provedena je ', 'provedene su ', 'provedeno je ') + hrBr(E.A3.n, 'aktivnost', 'aktivnosti', 'aktivnosti') + ' individualnog pravnog savjetovanja.';
+  B.push({ id: 'A3', naslov: 'Aktivnost 3 (A3) – Individualna stručna savjetovanja · u aplikaciji A6', polja: [{ l: 'Status napretka', t: a3 },
+    { l: 'Mjerljivi ishod – status napretka, obrazloženje', t: 'U ovom izvještajnom razdoblju ' + hrGl(E.A3.n, 'pohađano je ', 'pohađana su ', 'pohađano je ') + hrBr(E.A3.n, 'individualno pravno savjetovanje', 'individualna pravna savjetovanja', 'individualnih pravnih savjetovanja') + (E.A3.p ? ' (' + hrBr(E.A3.p, 'osoba', 'osobe', 'osoba') + ')' : '') + '. Od početka provedbe ukupno ' + E.A3.uk + ' od 135 planiranih godišnje.' }], kol: E.A3.uk, kolZns: E.A3.n });
+  // A4 (u aplikaciji A7)
+  var dub = E.A4.L.some(function (t) { return /dubrav/i.test(t.l + ' ' + t.m + ' ' + t.a); });
+  var a4 = 'Organizirano je pokretanje INFO KUTAKA ZA STARIJE OSOBE putem kojih se pružaju usluge informiranja starijih osoba i/ili umirovljenika o raznim pitanjima njihovog interesa a uključujući socijalna prava poput mogućnosti ostvarivanja socijalnih usluga Hrvatskog zavoda za socijalni rad namijenjenih starijim osobama ili mogućnosti rada nakon ostvarivanja prava na mirovinu i dostupnim uslugama Hrvatskog zavoda za zapošljavanje vezano za mogućnost zapošljavanja umirovljenika, dostupnim programima koje uključuju kulturno-umjetničke aktivnosti za starije osobe i sl. Isto tako mogu dobiti informacije o ustanovama i drugim mjestima u lokalnoj zajednici na kojima starije osobe mogu ostvariti pristup relevantnim i točnim informacijama iz različitih područja njihova interesa.\n' +
+    'Info kutak ' + (E.n === 1 ? 'se u ovom razdoblju uspostavio' : 'u ovom razdoblju djeluje') + (dub ? ' na lokacijama:' : ' na lokaciji:') + '\n- Info kutak u prostorima Matice umirovljenika Hrvatske' + (dub ? '\n- Info kutak u prostorima Doma za starije osobe Dubrava' : '') + '\n\n' +
+    'Zaposlenik MUH-a - Koordinator aktivnosti prikuplja relevantne informacije, samostalno ili na upit starijih osoba, te ih stavlja na raspolaganje zainteresiranim osobama kroz individualni kontakt i objavu informacija kroz razne kanale.\n\n' +
+    'Provedeno je ' + hrBr(E.A4.n, 'informiranje', 'informiranja', 'informiranja') + ' putem otvorenog info kutka za starije osobe i/ili umirovljenike.';
+  B.push({ id: 'A4', naslov: 'Aktivnost 4 (A4) – Informiranje starijih osoba (info kutak) · u aplikaciji A7', polja: [{ l: 'Status napretka', t: a4 },
+    { l: 'Mjerljivi ishod – status napretka, obrazloženje', t: 'U ovom izvještajnom razdoblju ' + hrGl(E.A4.n, 'pruženo je ', 'pružena su ', 'pruženo je ') + hrBr(E.A4.n, 'informiranje', 'informiranja', 'informiranja') + ' putem otvorenog info kutka, uz kratke upitnike/izjave korisnika, potpisne liste korisnika informiranja i izvještaje o provedenom informiranju. Od početka provedbe ukupno ' + E.A4.uk + ' od 135 planiranih godišnje.' }], kol: E.A4.uk, kolZns: E.A4.n });
+  // KV
+  var K = {}; E.kv.forEach(function (x) { var k = K[x.kat] = K[x.kat] || { n: 0, b: 0 }; k.n++; k.b += x.b || 1; });
+  var kvT = { web_esf: function (k) { return 'Objavljena je objava o dobivenoj potpori iz ESF+ na mrežnim (web) stranicama Prijavitelja i Partnera.'; },
+    vanjsko: function (k) { return 'Postavljeno je ' + hrBr(k.n, 'oglas', 'oglasa', 'oglasa') + ' o projektu putem sredstava vanjskog oglašavanja (jumbo plakat / city light).'; },
+    video: function (k) { return 'Objavljeno je ' + hrBr(k.n, 'promotivna video snimka', 'promotivne video snimke', 'promotivnih video snimaka') + ' o projektu na mrežnim stranicama Prijavitelja i Partnera te na društvenim mrežama.'; },
+    rollup: function () { return 'Nabavljen je i izložen reklamni stalak tzv. „Roll-up banner” o projektu.'; },
+    plakati: function (k) { return 'Postavljeno je ' + hrBr(k.b, 'promotivni plakat', 'promotivna plakata', 'promotivnih plakata') + ' o projektu veličine najmanje A2 formata.'; },
+    letci: function (k) { return 'Podijeljeno je ' + hrBr(k.b, 'promotivni letak', 'promotivna letka', 'promotivnih letaka') + '.'; },
+    mediji: function (k) { return 'Objavljeno je ' + hrBr(k.n, 'PR članak', 'PR članka', 'PR članaka') + ' na internetskim portalima.'; },
+    tisak: function (k) { return 'Objavljeno je ' + hrBr(k.n, 'objava', 'objave', 'objava') + ' u tisku.'; },
+    drustvene: function (k) { return 'Objavljeno je ' + hrBr(k.n, 'objava', 'objave', 'objava') + ' o projektu na društvenim mrežama.'; },
+    web: function (k) { return 'Objavljeno je ' + hrBr(k.n, 'objava', 'objave', 'objava') + ' o projektu na mrežnim stranicama.'; },
+    dogadjanja: function (k) { return 'Projekt je predstavljen na ' + hrBr(k.n, 'događanju', 'događanja', 'događanja') + '.'; } };
+  var kvL = Object.keys(kvT).filter(function (k) { return K[k]; }).map(function (k) { return kvT[k](K[k]); });
+  if (!kvL.length) { kvL.push('[U aplikaciji (Komunikacija i vidljivost) za ovo razdoblje nema upisanih elemenata vidljivosti.]'); upoz.push('KV: u ovom ZNS-u nema upisanih elemenata vidljivosti.'); }
+  B.push({ id: 'KV', naslov: 'Aktivnost 5 (KV) – Komunikacija i vidljivost', polja: [{ l: 'Status napretka', t: kvL.join('\n') },
+    { l: 'Mjerljivi ishod – status napretka, obrazloženje', t: 'U ovom izvještajnom razdoblju ' + hrGl(E.kv.length, 'provedena je ', 'provedene su ', 'provedeno je ') + hrBr(E.kv.length, 'aktivnost', 'aktivnosti', 'aktivnosti') + ' radi promocije projekta. Od početka provedbe ukupno ' + E.kvUk + '.' }], kol: E.kvUk, kolZns: E.kv.length });
+  // UP
+  var tj = E.up.tj, kq = E.up.kv;
+  var up = 'Upravljanje projektom uključuje administrativno upravljanje provedbom, osiguravanje administrativnog i revizijskog traga (dokazna dokumentacija pripadnosti ciljnoj skupini, potpisne liste, fotografiranje, evidencija dolazaka, izvješća o radu, ugovori o radu, ugovori o djelu, isplatne liste, JOPPD, izvodi) te komunikacija i izvještavanje provedbenim tijelima o provedbi i rezultatima projekta (zahtjevi, pojašnjenja, upravljanje izmjenama i sl.). ' +
+    (tj.length ? hrGl(tj.length, 'Proveden je ', 'Provedena su ', 'Provedeno je ') + hrBr(tj.length, 'tjedni sastanak', 'tjedna sastanka', 'tjednih sastanaka') + ' projektnog tima (' + tj.map(function (t) { return kD(t.d); }).join(', ') + ')' : 'U ovom razdoblju nisu evidentirani tjedni sastanci projektnog tima') +
+    (kq.length ? ' te ' + hrBr(kq.length, 'kvartalni sastanak', 'kvartalna sastanka', 'kvartalnih sastanaka') + ' koordinacije partnera (' + kq.map(function (t) { return kD(t.d) + t.d.slice(0, 4) + '.'; }).join(', ') + ').' : '.');
+  if (!kq.length) upoz.push('UP: u ovom ZNS-u nema evidentiranog kvartalnog sastanka partnera.');
+  if (bezPol.length) upoz.unshift('Polaznici još nisu povezani s potpisnim listama (' + bezPol.join(', ') + ', A2 ukupno) – u tekstu stoji [X]; broj se upisuje sam kad se liste obrade.');
+  B.push({ id: 'UP', naslov: 'Aktivnost 6 (UP) – Upravljanje projektom', polja: [{ l: 'Status napretka', t: up }] });
+  return { B: B, upoz: upoz };
+}
+function kopirajTekst(t) {
+  var ok = function () { toast('Kopirano – zalijepite u eKoheziju.'); };
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t).then(ok, function () { kopirajStaro(t); ok(); });
+  kopirajStaro(t); ok();
+}
+function kopirajStaro(t) { var a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); }
+function ekoCrtaj(R) {
+  var el = $('#pgEko'); if (!el) return;
+  var sad = Math.floor((R.pmDanas - 1) / 3) + 1;
+  if (!S.ekoZns) S.ekoZns = Math.max(1, sad - 1);
+  var E = ekoIzracun(R, S.ekoZns), X = ekoBlokovi(E);
+  var btn = []; for (var i = 1; i <= Math.max(sad, S.ekoZns); i++) btn.push('<button type="button" data-z="' + i + '" class="btn sm ' + (i === S.ekoZns ? 'primary' : 'ghost') + '">ZNS' + i + (i === sad ? ' (tekući)' : '') + '</button>');
+  var h = '<h3>Tekst za eKoheziju – ZNS' + E.n + '</h3><p class="muted small">' + esc(E.z.tekst) + ' · tekst prati polja „Status napretka” i „Mjerljivi ishod – obrazloženje” iz eKohezije; brojke se same ažuriraju iz evidencije. Tekst možete doraditi prije kopiranja.</p>' +
+    '<div class="btnrow">' + btn.join('') + '<button type="button" class="btn gold sm" id="ekoSve">Kopiraj sve</button></div>';
+  if (X.upoz.length || E.bezEv) h += '<div class="obavijest warn small">' + X.upoz.map(esc).join('<br>') + (E.bezEv ? (X.upoz.length ? '<br>' : '') + esc('U kalendaru je u ovom razdoblju još ' + hrBr(E.bezEv, 'termin', 'termina', 'termina') + ' bez evidencije – nisu ubrojeni dok se ne učitaju potpisne liste.') : '') + '</div>';
+  var sveT = [];
+  X.B.forEach(function (b, bi) {
+    h += '<div class="ekoBlok"><h4>' + esc(b.naslov) + '</h4>';
+    sveT.push(b.naslov.toUpperCase());
+    b.polja.forEach(function (p, pi) {
+      sveT.push(p.l + ':\n' + p.t);
+      h += '<div class="ekoPolje"><div class="ekoZag"><b class="small">' + esc(p.l) + '</b><button type="button" class="btn ghost sm" data-k="' + bi + '-' + pi + '">Kopiraj</button></div><textarea id="eko' + bi + '-' + pi + '" rows="' + Math.min(14, Math.max(3, Math.ceil(p.t.length / 95) + (p.t.match(/\n/g) || []).length)) + '">' + esc(p.t) + '</textarea></div>';
+    });
+    if (b.kol != null) { h += '<p class="small">Količina – ostvareno (ukupno do kraja ZNS' + E.n + '): <b>' + b.kol + '</b> · u ovom ZNS-u: <b>' + b.kolZns + '</b></p>'; sveT.push('Količina – ostvareno: ' + b.kol); }
+    h += '</div>';
+    sveT.push('');
+  });
+  el.innerHTML = h;
+  $$('#pgEko [data-z]').forEach(function (b) { b.onclick = function () { S.ekoZns = +b.getAttribute('data-z'); ekoCrtaj(R); }; });
+  $$('#pgEko [data-k]').forEach(function (b) { b.onclick = function () { kopirajTekst($('#eko' + b.getAttribute('data-k')).value); }; });
+  $('#ekoSve').onclick = function () { kopirajTekst(sveT.join('\n')); };
 }
 
 /* ═══ 2. KOMUNIKACIJA I VIDLJIVOST ═══════════════════════════════════ */
