@@ -362,9 +362,21 @@ function korijen_() {
   var props = PropertiesService.getScriptProperties();
   var id = props.getProperty('ROOT_ID');
   if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
-  var it = DriveApp.getRootFolder().getFoldersByName(ROOT_FOLDER_NAME);
-  var f = it.hasNext() ? it.next() : DriveApp.getRootFolder().createFolder(ROOT_FOLDER_NAME);
+  var nad = zzNadmapa_(), it = nad.getFoldersByName(ROOT_FOLDER_NAME);
+  var f = it.hasNext() ? it.next() : nad.createFolder(ROOT_FOLDER_NAME);
   props.setProperty('ROOT_ID', f.getId());
+  return f;
+}
+
+/** Mapa u kojoj aplikacija drži sve svoje mape i tablicu: <ZZ_NADMAPA_ID>/APLIKACIJA (ili korijen Diska ako nije zadana). */
+function zzNadmapa_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('NADMAPA_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  var zad = (typeof ZZ_NADMAPA_ID !== 'undefined' && ZZ_NADMAPA_ID) ? ZZ_NADMAPA_ID : '';
+  var f = DriveApp.getRootFolder();
+  if (zad) f = podmapa_(DriveApp.getFolderById(zad), (typeof ZZ_NADMAPA_NAZIV !== 'undefined' && ZZ_NADMAPA_NAZIV) || 'APLIKACIJA');
+  props.setProperty('NADMAPA_ID', f.getId());
   return f;
 }
 

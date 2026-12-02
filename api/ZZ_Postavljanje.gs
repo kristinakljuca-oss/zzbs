@@ -12,6 +12,10 @@
  */
 var ZZ_WEB_ADRESA = '';   // ← npr. 'https://racun.github.io/zzbs/' (s kosom crtom na kraju)
 var ZZ_TABLICA_NAZIV = 'Zajedno za bolje sutra – baza';
+// ID postojeće mape projekta na Disku (npr. MUH › Zajedno za bolje sutra) – u njoj se izradi mapa APLIKACIJA sa svim mapama i tablicom.
+// Prazno = korijen Diska.
+var ZZ_NADMAPA_ID = '';
+var ZZ_NADMAPA_NAZIV = 'APLIKACIJA';
 
 var ZZ_LISTOVI = {
   Termini: ['ID termina', 'Datum', 'Početak', 'Završetak', 'Šifra', 'Aktivnost', 'Kratki naziv', 'Lokacija', 'Mjesto održavanja', 'Voditelj',
@@ -68,7 +72,7 @@ function postavi() {
   if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
   if (!ss) {
     ss = SpreadsheetApp.create(ZZ_TABLICA_NAZIV);
-    DriveApp.getFileById(ss.getId()).moveTo(root);
+    DriveApp.getFileById(ss.getId()).moveTo(zzNadmapa_());
     pr.setProperty('TABLICA_ID', ss.getId());
   }
   SPREADSHEET_ID = ss.getId();

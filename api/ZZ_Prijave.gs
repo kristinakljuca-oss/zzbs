@@ -483,7 +483,7 @@ var ZP_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.do
 function zpKorMapa_() {
   var pr = PropertiesService.getScriptProperties(), id = pr.getProperty('ZP_KOR_MAPA');
   if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
-  var root = DriveApp.getRootFolder(), it = root.getFoldersByName(ZP_KOR_MAPA);
+  var root = zzNadmapa_(), it = root.getFoldersByName(ZP_KOR_MAPA);
   var f = it.hasNext() ? it.next() : root.createFolder(ZP_KOR_MAPA);
   try { f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
   pr.setProperty('ZP_KOR_MAPA', f.getId());
