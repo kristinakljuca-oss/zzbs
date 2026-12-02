@@ -3,7 +3,7 @@
    Kalendar aktivnosti · Provedba aktivnosti · Komunikacija i vidljivost · Prijave na aktivnosti
    Sve se sprema na mobitel i šalje na Drive kad ima interneta.
    ═══════════════════════════════════════════════════════════════════════ */
-var VERZIJA_APP = 'zzbs-2026-12-02n';
+var VERZIJA_APP = 'zzbs-2026-12-02o';
 var DANI = ['nedjelja', 'ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota'];
 var MJ = ['siječanj', 'veljača', 'ožujak', 'travanj', 'svibanj', 'lipanj', 'srpanj', 'kolovoz', 'rujan', 'listopad', 'studeni', 'prosinac'];
 var MJ_GEN = ['siječnja', 'veljače', 'ožujka', 'travnja', 'svibnja', 'lipnja', 'srpnja', 'kolovoza', 'rujna', 'listopada', 'studenoga', 'prosinca'];
@@ -939,11 +939,21 @@ function pocetnaPregled() {
   ucitajPregled(true).then(function (R) { if (S.tab === 'pregled') pregledCrtaj(R); }).catch(function (e) { if ($('#pgSad')) pregledGreska($('#pgSad'), e); });
   S.osvjezi = function () { if (S.pregled && S.tab === 'pregled') pregledCrtaj(S.pregled); };
 }
+function znsPolazniciHtml(R) {
+  var aktivni = R.P.korisnici.filter(function (k) { return k.sud.some(function (t) { return t.odrzan; }); });
+  var zns = {}; aktivni.forEach(function (k) { var z = k.zns || k.znsIzr || '–'; zns[z] = (zns[z] || 0) + 1; });
+  var h = '';
+  h += '<div class="card"><h3>Polaznici po ZNS-u</h3><div class="chips">' + Object.keys(zns).sort(function (a, b) { return (parseInt(a.replace(/\D/g, '')) || 99) - (parseInt(b.replace(/\D/g, '')) || 99); }).map(function (z) {
+    return '<span class="chip gold">' + esc(z) + ': ' + zns[z] + '</span>'; }).join('') + '</div><p class="muted small">' +
+    (R.P.znsStupci && R.P.znsStupci.length ? 'Iz stupca „' + esc(R.P.znsStupci.join('”, „')) + '” lista Korisnici; gdje je prazno, ZNS je izračunat po prvom sudjelovanju.' :
+      'ZNS je izračunat po datumu prvog sudjelovanja (razdoblja po 3 mjeseca od početka provedbe). Za stvarni upis koristite stupac „ZNS” u listu Korisnici.') + '</p></div>';
+  return h;
+}
 /** Zaseban zaslon ZNS-ova: tekst za eKoheziju, ponovljene fotografije, zipovi. */
 function pregledZns(R) {
   var el = $('#pgSad'); if (!el) return;
   el.innerHTML = '<div class="btnrow" style="margin-bottom:10px"><button type="button" class="btn ghost sm" id="pgNatrag">‹ Natrag na pregled</button></div>' +
-    '<div class="card" id="pgEko"></div><div class="card" id="pgDupl"></div><div class="card" id="pgZip"></div>';
+    znsPolazniciHtml(R) + '<div class="card" id="pgEko"></div><div class="card" id="pgDupl"></div><div class="card" id="pgZip"></div>';
   $('#pgNatrag').onclick = function () { S.pgZnsOtv = false; pregledCrtaj(R); window.scrollTo(0, 0); };
   ekoCrtaj(R);
   otisciIzKesa().then(function () {
@@ -961,11 +971,7 @@ function pregledCrtaj(R) {
   var kpi = function (br, t) { return '<div class="kpi"><b>' + br + '</b><span>' + t + '</span></div>'; };
   var h = '<div class="kpis">' + kpi(R.odrzani.length, 'održanih radionica / termina') + kpi(potpuno, 'potpuno dokumentiranih') +
     kpi(sudOdr, 'sudjelovanja (potpisi)') + kpi(aktivni.length, 'različitih polaznika') + kpi(R.P.korisnici.length, 'korisnika u bazi') + kpi(R.pmDanas + '/' + PROJEKT.mjeseci, 'mjesec provedbe') +
-    '<button type="button" class="kpi kpiBtn" id="pgZnsBtn"><b>ZNS-ovi</b><span>tekst za eKoheziju, ponovljene fotografije, zipovi ›</span></button></div>';
-  h += '<div class="card"><h3>Polaznici po ZNS-u</h3><div class="chips">' + Object.keys(zns).sort(function (a, b) { return (parseInt(a.replace(/\D/g, '')) || 99) - (parseInt(b.replace(/\D/g, '')) || 99); }).map(function (z) {
-    return '<span class="chip gold">' + esc(z) + ': ' + zns[z] + '</span>'; }).join('') + '</div><p class="muted small">' +
-    (R.P.znsStupci && R.P.znsStupci.length ? 'Iz stupca „' + esc(R.P.znsStupci.join('”, „')) + '” lista Korisnici; gdje je prazno, ZNS je izračunat po prvom sudjelovanju.' :
-      'ZNS je izračunat po datumu prvog sudjelovanja (razdoblja po 3 mjeseca od početka provedbe). Za stvarni upis koristite stupac „ZNS” u listu Korisnici.') + '</p></div>';
+    '<button type="button" class="kpi kpiBtn" id="pgZnsBtn"><b>ZNS</b><span>polaznici po ZNS-u, tekst za eKoheziju, ponovljene fotografije, zipovi ›</span></button></div>';
   h += '<div class="seg" id="pgSeg">' + [['radionice', 'Radionice'], ['polaznici', 'Polaznici'], ['aktivnosti', 'Po aktivnosti'], ['mjeseci', 'Po mjesecu']].map(function (x) {
     return '<button type="button" data-pg="' + x[0] + '" class="' + (S.pgPrikaz === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
     '<input type="search" id="pgTrazi" class="trazi" placeholder="Traži (ime, aktivnost, lokacija, datum, ZNS)…" value="' + esc(S.pgTrazi || '') + '"><div id="pgLista"></div>';
