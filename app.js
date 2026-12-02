@@ -3,7 +3,7 @@
    Kalendar aktivnosti · Provedba aktivnosti · Komunikacija i vidljivost · Prijave na aktivnosti
    Sve se sprema na mobitel i šalje na Drive kad ima interneta.
    ═══════════════════════════════════════════════════════════════════════ */
-var VERZIJA_APP = 'zzbs-2026-12-02i';
+var VERZIJA_APP = 'zzbs-2026-12-02j';
 var DANI = ['nedjelja', 'ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota'];
 var MJ = ['siječanj', 'veljača', 'ožujak', 'travanj', 'svibanj', 'lipanj', 'srpanj', 'kolovoz', 'rujan', 'listopad', 'studeni', 'prosinac'];
 var MJ_GEN = ['siječnja', 'veljače', 'ožujka', 'travnja', 'svibnja', 'lipnja', 'srpnja', 'kolovoza', 'rujna', 'listopada', 'studenoga', 'prosinca'];
@@ -136,15 +136,17 @@ function thumbnail(file) {
 }
 /** Fotografija: najviše 1920 px po duljoj strani, JPEG 80 % (obično 0,3–0,8 MB umjesto 3–8 MB). */
 var FOTO_MAX_PX = 1920, FOTO_KVALITETA = 0.8;
-function smanjiFoto(file) {
-  if (file.size <= 700 * 1024 && /jpe?g/i.test(file.type)) return Promise.resolve({ blob: file, mime: 'image/jpeg', ext: 'jpg' });
+function smanjiFoto(file, opc) {
+  opc = opc || {};
+  var maxPx = opc.px || FOTO_MAX_PX, kval = opc.kvaliteta || FOTO_KVALITETA, prag = opc.prag || 700 * 1024;
+  if (file.size <= prag && /jpe?g/i.test(file.type)) return Promise.resolve({ blob: file, mime: 'image/jpeg', ext: 'jpg' });
   return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bmp) {
-    var k = Math.min(1, FOTO_MAX_PX / Math.max(bmp.width, bmp.height));
+    var k = Math.min(1, maxPx / Math.max(bmp.width, bmp.height));
     var c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     var x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, c.width, c.height);
     if (bmp.close) bmp.close();
     return new Promise(function (res) {
-      c.toBlob(function (b) { res(b && b.size < file.size ? { blob: b, mime: 'image/jpeg', ext: 'jpg' } : { blob: file, mime: file.type || 'image/jpeg', ext: ekstenzija(file, 'jpg') }); }, 'image/jpeg', FOTO_KVALITETA);
+      c.toBlob(function (b) { res(b && b.size < file.size ? { blob: b, mime: 'image/jpeg', ext: 'jpg' } : { blob: file, mime: file.type || 'image/jpeg', ext: ekstenzija(file, 'jpg') }); }, 'image/jpeg', kval);
     });
   });
 }
@@ -152,25 +154,27 @@ function smanjiFoto(file) {
 /** Video: 720p (najviše 1280 px po duljoj strani), ~1,8 Mbit/s, MP4 – oko 13 MB po minuti.
  *  Radi na mobitelu (WebCodecs, hardversko kodiranje). Ako preglednik ne može, šalje se original. */
 var VIDEO_MAX_PX = 1280, VIDEO_BITRATE = 1800000, AUDIO_BITRATE = 96000;
-function smanjiVideo(file, naNapredak) {
+function smanjiVideo(file, naNapredak, opc) {
+  opc = opc || {};
+  var vPx = opc.px || VIDEO_MAX_PX, vBr = opc.bitrate || VIDEO_BITRATE, aBr = opc.audio || AUDIO_BITRATE;
   var MB = window.Mediabunny;
   var original = { blob: file, mime: file.type || 'video/mp4', ext: ekstenzija(file, 'mp4'), smanjeno: false };
-  if (!MB || typeof VideoEncoder === 'undefined' || file.size < 8 * 1024 * 1024) return Promise.resolve(original);
+  if (!MB || typeof VideoEncoder === 'undefined' || file.size < (opc.prag || 8 * 1024 * 1024)) return Promise.resolve(original);
   var input, conv;
   var aac = MB.canEncodeAudio ? MB.canEncodeAudio('aac').catch(function () { return false; }) : Promise.resolve(false);
   var avc = MB.canEncodeVideo ? MB.canEncodeVideo('avc').catch(function () { return false; }) : Promise.resolve(false);
   return Promise.all([aac, avc]).then(function (mog) {
     var imaAac = mog[0], imaAvc = mog[1];
-    var audioOpcije = { bitrate: AUDIO_BITRATE };
+    var audioOpcije = { bitrate: aBr };
     if (imaAac) audioOpcije.codec = 'aac';        // AAC se reproducira svugdje (Windows, iPhone, e-Kohezija)
     input = new MB.Input({ formats: MB.ALL_FORMATS, source: new MB.BlobSource(file) });
     var output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() });
     return MB.Conversion.init({
       input: input, output: output, showWarnings: false,
       video: function (track) {
-        var w = track.displayWidth, h = track.displayHeight, o = { bitrate: VIDEO_BITRATE, forceTranscode: true };
+        var w = track.displayWidth, h = track.displayHeight, o = { bitrate: vBr, forceTranscode: true };
         if (imaAvc) o.codec = 'avc';              // H.264 – reproducira se na svakom računalu i mobitelu
-        if (Math.max(w, h) > VIDEO_MAX_PX) { if (w >= h) o.width = VIDEO_MAX_PX; else o.height = VIDEO_MAX_PX; }
+        if (Math.max(w, h) > vPx) { if (w >= h) o.width = vPx; else o.height = vPx; }
         return o;
       },
       audio: audioOpcije
@@ -386,6 +390,7 @@ function crtajTermin(t) {
       var redV = function (v) { return red.filter(function (q) { return (q.tip === 'datoteka' && q.vrsta === v) || (v === 'napomena' && q.tip === 'napomena'); }); };
       var cekaV = function (v) { return redV(v).filter(function (q) { return q.status !== 'gotovo'; }).length; };
       var html = '';
+      html += dupliBanner(t);
       if (s.status === 'POTPUNO') html += '<div class="obavijest ok">Predano: fotografije, video i potpisna lista.' + (s.izvjesce ? ' Priprema i izvješće su u mapi.' : ' Pripremu i izvješće napisat će Claude u tjednom zadatku.') + '</div>';
       else if (!naMrezi()) html += '<div class="obavijest warn">Nema interneta – sve što dodate sprema se na mobitel i šalje se samo čim se spojite. Mapa na Driveu stvorit će se automatski.</div>';
       var fb = s.fotografije + cekaV('foto');
@@ -413,6 +418,13 @@ function crtajTermin(t) {
       $('#tSadrzaj').innerHTML = html;
       if (stariTekst) $('#napTekst').value = stariTekst;
       vezivoMic();
+      dupliOznaci(t);
+      if (naMrezi() && !red.some(function (q) { return q.status !== 'gotovo'; })) {
+        if (dat.length) zipAuto(t);
+        var medij = dat.filter(function (d) { return d.vrsta === 'foto' || d.vrsta === 'video'; });
+        if (medij.length && S.otisci && !S.otisciRadi && medij.some(function (d) { return !S.otisci.some(function (r) { return r[0] === d.id; }); }))
+          otisciProvjeri(null, [t.kljuc]).then(function () { if (S.termin === t) crtajTermin(t); }).catch(function () {});
+      }
       $$('[data-akc]').forEach(function (b) { b.onclick = function () { akcijaTermina(t, b.getAttribute('data-akc')); }; });
       $$('[data-ponovi]').forEach(function (b) { b.onclick = function () { ponovi(b.getAttribute('data-ponovi')); }; });
       $$('[data-makni]').forEach(function (b) { b.onclick = function () { makniIzReda(b.getAttribute('data-makni')); }; });
@@ -514,8 +526,11 @@ function akcijaTermina(t, akc) {
 function primiFotografije(t, files) {
   files.forEach(function (f) {
     uObradu('Smanjujem fotografiju', function () {
-      return Promise.all([thumbnail(f), smanjiFoto(f)]).then(function (r) {
+      return provjeriPonovljenu(t, f).then(function (dalje) {
+        if (!dalje) { toast('Fotografija nije dodana: ' + (f.name || '')); return; }
+        return Promise.all([thumbnail(f), smanjiFoto(f)]).then(function (r) {
         return ZP.uRed({ tip: 'datoteka', termin: t, vrsta: 'foto', ime: f.name || 'fotografija.jpg', blob: r[1].blob, mime: r[1].mime, ext: r[1].ext, velicina: r[1].blob.size, thumb: r[0] });
+        });
       });
     }).catch(function () { toast('Slika se ne može pročitati: ' + f.name); });
   });
@@ -932,6 +947,7 @@ function pregledCrtaj(R) {
     (R.P.znsStupci && R.P.znsStupci.length ? 'Iz stupca „' + esc(R.P.znsStupci.join('”, „')) + '” lista Korisnici; gdje je prazno, ZNS je izračunat po prvom sudjelovanju.' :
       'ZNS je izračunat po datumu prvog sudjelovanja (razdoblja po 3 mjeseca od početka provedbe). Za stvarni upis koristite stupac „ZNS” u listu Korisnici.') + '</p></div>';
   h += '<div class="card" id="pgEko"></div>';
+  h += '<div class="card" id="pgDupl"></div><div class="card" id="pgZip"></div>';
   h += '<div class="seg" id="pgSeg">' + [['radionice', 'Radionice'], ['polaznici', 'Polaznici'], ['aktivnosti', 'Po aktivnosti'], ['mjeseci', 'Po mjesecu']].map(function (x) {
     return '<button type="button" data-pg="' + x[0] + '" class="' + (S.pgPrikaz === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
     '<input type="search" id="pgTrazi" class="trazi" placeholder="Traži (ime, aktivnost, lokacija, datum, ZNS)…" value="' + esc(S.pgTrazi || '') + '"><div id="pgLista"></div>';
@@ -940,6 +956,10 @@ function pregledCrtaj(R) {
   $('#pgTrazi').oninput = function () { S.pgTrazi = this.value; pregledLista(R); };
   pregledLista(R);
   ekoCrtaj(R);
+  otisciIzKesa().then(function () {
+    dupliCrtaj(); zipCrtaj();
+    if (naMrezi() && !S.otisciRadi && (!S.otisciVrijeme || Date.now() - S.otisciVrijeme > 6 * 3600000)) dupliPokreni(false);
+  });
 }
 function pregledLista(R) {
   var el = $('#pgLista'), q = norm(S.pgTrazi || ''), v = S.pgPrikaz, h = '';
@@ -1144,9 +1164,395 @@ function ekoCrtaj(R) {
     sveT.push('');
   });
   el.innerHTML = h;
-  $$('#pgEko [data-z]').forEach(function (b) { b.onclick = function () { S.ekoZns = +b.getAttribute('data-z'); ekoCrtaj(R); }; });
+  $$('#pgEko [data-z]').forEach(function (b) { b.onclick = function () { S.ekoZns = +b.getAttribute('data-z'); ekoCrtaj(R); dupliCrtaj(); zipCrtaj(); }; });
   $$('#pgEko [data-k]').forEach(function (b) { b.onclick = function () { kopirajTekst($('#eko' + b.getAttribute('data-k')).value); }; });
   $('#ekoSve').onclick = function () { kopirajTekst(sveT.join('\n')); };
+}
+
+/* ═══ PONOVLJENE FOTOGRAFIJE I VIDEO (unutar iste aktivnosti) ═══════════ */
+var OT_PRAG = { foto: 18, video: 12 }, OT_ISTA = 6;
+function grupaOtiska(sifra, aktivnost) {
+  var s = String(sifra || '').toUpperCase().replace(/\s+/g, '');
+  if (/^UP/.test(s)) return 'UP|' + (/kvartal|partner/i.test(aktivnost || '') ? 'K' : 'T');
+  if (/^A\.?6/.test(s)) return 'A6'; if (/^A\.?7/.test(s)) return 'A7';
+  return s;
+}
+/** Vizualni otisak (dHash 16×16 = 256 bita, heks) iz slike. */
+function otisakIzBloba(blob) {
+  return createImageBitmap(blob, { imageOrientation: 'from-image' }).then(function (bmp) {
+    var c = document.createElement('canvas'); c.width = 17; c.height = 16;
+    var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0, 17, 16);
+    var d = x.getImageData(0, 0, 17, 16).data, g = [], i, hex = '', nib = 0, b = 0;
+    for (i = 0; i < 17 * 16; i++) g.push(d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114);
+    for (var y = 0; y < 16; y++) for (var xx = 0; xx < 16; xx++) {
+      nib = (nib << 1) | (g[y * 17 + xx] > g[y * 17 + xx + 1] ? 1 : 0);
+      if (++b % 4 === 0) { hex += nib.toString(16); nib = 0; }
+    }
+    try { bmp.close(); } catch (e) {}
+    return hex;
+  });
+}
+var POP4 = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
+function hamming(a, b) { if (!a || !b || a.length !== b.length) return 999; var n = 0; for (var i = 0; i < a.length; i++) n += POP4[parseInt(a[i], 16) ^ parseInt(b[i], 16)]; return n; }
+function b64UBlob(b64, mime) { var s = atob(b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], { type: mime || 'image/jpeg' }); }
+/** Redovi lista „Otisci”: [id, tid, md5, otisak, kljuc, sifra, aktivnost, datum, naziv, vrsta, url] → parovi ponovljenih. */
+function otisciDuplikati(rows) {
+  var G = {}, poKljucu = {}, parovi = [];
+  rows.forEach(function (r) { var o = { id: r[0], tid: r[1], md5: r[2], ot: r[3], kljuc: r[4], sifra: r[5], akt: r[6], datum: String(r[7]).slice(0, 10), naziv: r[8], vrsta: r[9], url: r[10] }; (G[grupaOtiska(o.sifra, o.akt)] = G[grupaOtiska(o.sifra, o.akt)] || []).push(o); });
+  Object.keys(G).forEach(function (g) {
+    var L = G[g];
+    for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) {
+      var a = L[i], b = L[j], tip = '';
+      if (a.id === b.id) continue;
+      if ((a.md5 && a.md5 === b.md5) || (a.tid && a.tid === b.tid)) tip = 'ista datoteka';
+      else if (a.vrsta === b.vrsta && a.ot && b.ot) { var h = hamming(a.ot, b.ot); if (h <= OT_ISTA) tip = 'ista fotografija'; else if (h <= (OT_PRAG[a.vrsta] || 12)) tip = 'vrlo slična – provjerite'; }
+      if (!tip) continue;
+      if (a.vrsta === 'video' && tip !== 'ista datoteka' && tip !== 'ista fotografija') tip = 'vrlo sličan video – provjerite';
+      parovi.push({ a: a, b: b, tip: tip, grupa: g });
+      [[a, b], [b, a]].forEach(function (x) { (poKljucu[x[0].kljuc] = poKljucu[x[0].kljuc] || []).push({ ja: x[0], drugi: x[1], tip: tip }); });
+    }
+  });
+  parovi.sort(function (x, y) { return x.grupa.localeCompare(y.grupa) || x.a.datum.localeCompare(y.a.datum); });
+  return { poKljucu: poKljucu, parovi: parovi };
+}
+function otisciPostavi(rows, vrijeme) {
+  S.otisci = rows; S.duplikati = otisciDuplikati(rows); S.otisciVrijeme = vrijeme || Date.now();
+  return ZP.kesSpremi('otisci', { r: rows, t: S.otisciVrijeme });
+}
+function otisciIzKesa() {
+  if (S.otisci) return Promise.resolve(S.otisci);
+  return ZP.kesUzmi('otisci').then(function (k) { if (k && k.r) { S.otisci = k.r; S.duplikati = otisciDuplikati(k.r); S.otisciVrijeme = k.t; } return S.otisci || null; });
+}
+/** Prolaz kroz mape termina: nove fotografije/video dobiju otisak; obrisane se miču. kljucevi = samo ti termini. */
+function otisciProvjeri(napredak, kljucevi) {
+  if (S.otisciRadi) return S.otisciRadi;
+  var vidjeno = {}, puni = !kljucevi;
+  var korak = function (od) {
+    return ZP.api('otisciSkeniraj', od, kljucevi || null).then(function (r) {
+      (r.vidjeno || []).forEach(function (id) { vidjeno[id] = 1; });
+      if (napredak) napredak(r.sljedeci == null ? r.ukupno : r.sljedeci, r.ukupno);
+      var redovi = [];
+      return (r.nove || []).reduce(function (p, d) {
+        return p.then(function () { return d.b64 ? otisakIzBloba(b64UBlob(d.b64)).catch(function () { return ''; }) : ''; })
+          .then(function (ot) { redovi.push([d.id, d.tid, d.md5 || '', ot, d.kljuc, d.sifra, d.aktivnost, d.datum, d.naziv, d.vrsta, d.url]); });
+      }, Promise.resolve()).then(function () { return redovi.length ? ZP.api('otisciSpremi', redovi) : 0; })
+        .then(function () { return r.sljedeci == null ? null : korak(r.sljedeci); });
+    });
+  };
+  S.otisciRadi = korak(0).then(function () { return ZP.api('otisciCitaj'); }).then(function (rows) {
+    if (!puni) return rows;
+    var visak = rows.filter(function (r) { return !vidjeno[r[0]]; }).map(function (r) { return r[0]; });
+    if (!visak.length) return rows;
+    return ZP.api('otisciMakni', visak).then(function () { return rows.filter(function (r) { return vidjeno[r[0]]; }); });
+  }).then(function (rows) { return otisciPostavi(rows).then(function () { return rows; }); })
+    .then(function (x) { S.otisciRadi = null; return x; }, function (e) { S.otisciRadi = null; throw e; });
+  return S.otisciRadi;
+}
+/** Prije spremanja fotografije: je li ista već priložena uz drugi termin iste aktivnosti? */
+function provjeriPonovljenu(t, f) {
+  return otisciIzKesa().then(function (rows) {
+    if (!rows || !rows.length) return true;
+    var g = grupaOtiska(t.sifra, t.aktivnost || t.kratko);
+    var kand = rows.filter(function (r) { return r[9] === 'foto' && r[3] && grupaOtiska(r[5], r[6]) === g; });
+    if (!kand.length) return true;
+    return otisakIzBloba(f).then(function (ot) {
+      var naj = null;
+      kand.forEach(function (r) { var h = hamming(ot, r[3]); if (h <= OT_ISTA && (!naj || h < naj.h)) naj = { h: h, r: r }; });
+      if (!naj) return true;
+      var r = naj.r, isti = r[4] === t.kljuc;
+      return confirm((isti ? 'Ova fotografija je već priložena uz ovaj termin' : 'Ova fotografija je već korištena: ' + lijepDatum(String(r[7]).slice(0, 10)) + ' (' + r[6] + ')') +
+        '\n' + r[8] + '\n\nSvejedno je spremiti?');
+    }).catch(function () { return true; });
+  });
+}
+function duplikatiTermina(t) { return (S.duplikati && S.duplikati.poKljucu[t.kljuc]) || []; }
+function dupliBanner(t) {
+  var L = duplikatiTermina(t); if (!L.length) return '';
+  return '<div class="obavijest bad dupliBan"><b><span class="dupl">!</span> ' + (L.length === 1 ? 'Fotografija/video već korišten' : L.length + ' fotografija/videa već korišteno') + ' u istoj aktivnosti</b><ul class="small">' +
+    L.map(function (x) { return '<li><a href="' + esc(x.ja.url) + '" target="_blank" rel="noopener">' + esc(x.ja.naziv) + '</a> – ' + esc(x.tip) + ', već korištena: <b>' + esc(lijepDatum(x.drugi.datum)) + '</b> (<a href="' + esc(x.drugi.url) + '" target="_blank" rel="noopener">' + esc(x.drugi.naziv) + '</a>)</li>'; }).join('') + '</ul></div>';
+}
+function dupliOznaci(t) {
+  var L = duplikatiTermina(t); if (!L.length) return;
+  var po = {}; L.forEach(function (x) { (po[x.ja.url] = po[x.ja.url] || []).push(x); });
+  $$('#tSadrzaj .popis a').forEach(function (a) {
+    var x = po[a.getAttribute('href')]; if (!x || a.parentNode.querySelector('.dupl')) return;
+    var s = document.createElement('span'); s.className = 'duplOzn';
+    s.innerHTML = ' <span class="dupl">!</span> <span class="small" style="color:var(--bad)">već korištena: ' + esc(x.map(function (y) { return lijepDatum(y.drugi.datum); }).join(', ')) + '</span>';
+    a.after(s);
+  });
+}
+function dupliCrtaj() {
+  var el = $('#pgDupl'); if (!el) return;
+  var D = S.duplikati, h = '<h3>Ponovljene fotografije i videa</h3><p class="muted small">Uspoređuju se fotografije i videa unutar iste aktivnosti (npr. samo nordijsko hodanje): ista datoteka ili ista fotografija drugačije spremljena. ' +
+    (S.otisciVrijeme ? 'Zadnja provjera: ' + new Date(S.otisciVrijeme).toLocaleString('hr-HR') + '.' : 'Još nije provjereno.') + '</p>' +
+    '<div class="btnrow"><button type="button" class="btn ghost sm" id="duplBtn">Provjeri sada</button></div><div id="duplNapr" class="small muted"></div>';
+  if (D) {
+    var P = D.parovi.filter(function (p) { var z = S.ekoZns; return !z || znsZaDatum(p.a.datum) === 'ZNS' + z || znsZaDatum(p.b.datum) === 'ZNS' + z; });
+    if (!P.length) h += '<div class="obavijest ok small">' + (S.ekoZns ? 'U ZNS' + S.ekoZns + ' ' : '') + 'nema ponovljenih fotografija ni videa.</div>';
+    else h += '<div class="obavijest bad small"><span class="dupl">!</span> ' + (S.ekoZns ? 'ZNS' + S.ekoZns + ': ' : '') + P.length + ' ' + hrGl(P.length, 'par', 'para', 'parova') + ' ponovljenih datoteka.</div><ul class="popis small">' + P.map(function (p) {
+      return '<li><span class="ime"><span class="dupl">!</span> <b>' + esc(p.a.akt || p.grupa) + '</b> · ' + esc(p.tip) + '<br>' +
+        '<a href="' + esc(p.a.url) + '" target="_blank" rel="noopener">' + esc(lijepDatum(p.a.datum)) + ' – ' + esc(p.a.naziv) + '</a><br>' +
+        '<a href="' + esc(p.b.url) + '" target="_blank" rel="noopener">' + esc(lijepDatum(p.b.datum)) + ' – ' + esc(p.b.naziv) + '</a></span></li>';
+    }).join('') + '</ul>';
+  }
+  el.innerHTML = h;
+  $('#duplBtn').onclick = function () { dupliPokreni(true); };
+}
+function dupliPokreni(rucno) {
+  var n = $('#duplNapr'); if (n) n.textContent = 'Provjeravam mape termina…';
+  return otisciProvjeri(function (i, uk) { var x = $('#duplNapr'); if (x) x.textContent = 'Provjeravam mape termina… ' + i + ' / ' + uk; })
+    .then(function () { dupliCrtaj(); if (rucno) toast('Provjera ponovljenih fotografija je gotova.'); })
+    .catch(function (e) { var x = $('#duplNapr'); if (x) x.textContent = /Nepoznata akcija/.test(e.message) ? 'Provjera će raditi kad se objavi nova verzija API-ja.' : 'Greška: ' + e.message; });
+}
+
+/* ═══ ZIP PO RADIONICI (mapa ZNSn s razdobljem) ═════════════════════════ */
+function bezDijakr(s) { return String(s || '').replace(/[čć]/g, 'c').replace(/[ČĆ]/g, 'C').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/š/g, 's').replace(/Š/g, 'S').replace(/ž/g, 'z').replace(/Ž/g, 'Z'); }
+/** Shema imenovanja (Robertova tablica, 2.12.2026.). */
+function zipShema(sifra, aktivnost) {
+  var s = String(sifra || '').toUpperCase().replace(/\s+/g, ''), a = norm(aktivnost);
+  if (s === 'A.2.1.A') return { kod: 'A.2.1.a', opis: 'INF Osnovni', cik: 5, mapa: 'A.2.1.a INF Osnovni' };
+  if (s === 'A.2.1.B') return { kod: 'A.2.1.b', opis: 'INF Napredni', cik: 5, mapa: 'A.2.1.b INF Napredni' };
+  if (s === 'A.2.1.C') return { kod: 'A.2.1.c', opis: 'INF Pametni Tel', cik: 5, mapa: 'A.2.1.c INF Pametni Tel' };
+  if (s === 'A.2.2.1.A') return { kod: 'A.2.2.1.a', opis: 'Nord Hod', cik: 8, mapa: 'A.2.2.1.a Nordijsko hodanje' };
+  if (s === 'A.2.2.1.B' || s === 'A.2.2.1.C') {
+    var o = /disanj/.test(a) ? 'Disanje_Grupne Vjezbe' : /muzik/.test(a) ? 'Muzikoterapija_Sport Rek' : /ravnotez|siguran korak/.test(a) ? 'Ravnoteza_Sport Rek' : /samomasa|napetost/.test(a) ? 'Samomasaza_Sport Rek' : (s === 'A.2.2.1.C' ? 'Grupne Vjezbe' : 'Sport Rek');
+    return { kod: 'A.2.2.1.b', opis: o, mapa: 'A.2.2.1.b Sportsko-rekreativne i grupne vjezbe', grupa: s };
+  }
+  if (s === 'A.2.2.A') return { kod: 'A.2.2.2.a', opis: 'Jednodnevni izlet', bezRad: true, mapa: 'A.2.2.2.a Jednodnevni izlet' };
+  if (s === 'A.2.2.B') return { kod: 'A.2.2.2.b', opis: (/dekup|decoup/.test(a) ? 'Decoupage_' : /recikl/.test(a) ? 'Recikl Mat_' : '') + 'Kreat Rad', mapa: 'A.2.2.2.b Kreativne radionice' };
+  if (/^A\.?2\.3|^A\.2\.2\.3/.test(s)) return { kod: 'A.2.2.3', opis: 'JZ Manif', mapa: 'A.2.2.3 Javnozdravstvene manifestacije' };
+  if (/^A\.?6/.test(s)) return { kod: 'A.6.', opis: 'Indiv Struc Sav', mapa: 'A.6 Individualna pravna savjetovanja', vrsta: 'A6' };
+  if (/^A\.?7/.test(s)) return { kod: 'A.7.', opis: 'Info Kutak', mapa: 'A.7 Info kutak', vrsta: 'A7' };
+  if (/^UP/.test(s)) return /kvartal|partner/.test(a) ? { kod: 'UP.', opis: 'Kvartalni sastanak Partnera', bezRad: true, mapa: 'UP Upravljanje projektom', vrsta: 'UP' } : { kod: 'UP.', opis: 'Tjedni Sast', bezRad: true, mapa: 'UP Upravljanje projektom', vrsta: 'UP' };
+  if (/^A\.?1/.test(s)) { var x = s.replace(/^A\.?1\.?/, ''); return { kod: 'A.1.' + x, opis: bezDijakr(aktivnost).replace(/[\\\/:*?"<>|_]+/g, ' ').trim(), mapa: 'A.1 Edukacije', vrsta: 'A1' }; }
+  return { kod: s, opis: bezDijakr(aktivnost).replace(/[\\\/:*?"<>|_]+/g, ' ').trim(), mapa: s };
+}
+/** Ciklus/radionica po terminu: iz uvezenih ključeva (-C/-R), za nove redom unutar iste šifre. */
+function zipBrojevi(termini) {
+  var G = {}, out = {};
+  termini.forEach(function (t) { var g = String(t.sifra).toUpperCase().replace(/\s+/g, '') + (/^UP/i.test(t.sifra) ? (/kvartal|partner/i.test(t.aktivnost) ? 'K' : 'T') : ''); (G[g] = G[g] || []).push(t); });
+  Object.keys(G).forEach(function (g) {
+    var zadnji = null;
+    G[g].slice().sort(function (a, b) { return a.datum.localeCompare(b.datum) || a.kljuc.localeCompare(b.kljuc); }).forEach(function (t) {
+      var sh = zipShema(t.sifra, t.aktivnost), mc = String(t.kljuc).match(/-C(\d+)/), mr = String(t.kljuc).match(/-R(\d+)/), b;
+      if (/^H-/.test(t.kljuc)) { b = { c: mc ? +mc[1] : 0, r: mr ? +mr[1] : 0 }; if (b.r) zadnji = b; }
+      else if (sh.cik) { b = zadnji && zadnji.c && zadnji.r < sh.cik ? { c: zadnji.c, r: zadnji.r + 1 } : { c: zadnji && zadnji.c ? zadnji.c + 1 : 1, r: 1 }; zadnji = b; }
+      else { b = { c: 0, r: (zadnji ? zadnji.r : 0) + 1 }; zadnji = b; }
+      out[t.kljuc] = b;
+    });
+  });
+  return out;
+}
+function zipBaza(t, br, raspon) {
+  var sh = zipShema(t.sifra, t.aktivnost), d = [sh.kod];
+  if (sh.cik && br && br.c) d.push('Ciklus ' + br.c);
+  if (!sh.bezRad && raspon) d.push('Radionica ' + raspon);
+  else if (!sh.bezRad && br && br.r) d.push('Radionica ' + br.r);
+  d.push(sh.opis);
+  return { sh: sh, baza: d.join('_'), ymd: String(t.datum).replace(/-/g, '') };
+}
+/** Je li radionica potpuna za zip (po vrsti aktivnosti). */
+function zipSpremnost(t, dat) {
+  var n = function (v) { return dat.filter(function (d) { return d.vrsta === v; }).length; };
+  var sh = zipShema(t.sifra, t.aktivnost), fali = [], pot = n('potpisna'), on = n('online');
+  if (sh.vrsta === 'A6' || sh.vrsta === 'A7') { if (!pot) fali.push('potpisna lista'); }
+  else if (sh.vrsta === 'UP' || sh.vrsta === 'A1') { if (!pot && !on) fali.push('potpisna lista ili snimka zaslona'); }
+  else if (sh.kod === 'A.2.2.2.a') { if (!pot) fali.push('potpisna lista'); if (!n('foto')) fali.push('fotografija'); }
+  else { if (!pot) fali.push('potpisna lista'); if (!n('foto')) fali.push('fotografija'); if (!n('video')) fali.push('video'); }
+  return { ok: !fali.length, fali: fali };
+}
+function zipPotpis(dat) {
+  var s = dat.filter(function (d) { return d.vrsta !== 'kalendar' && d.vrsta !== 'zip'; }).map(function (d) { return d.tid + ':' + d.velicina; }).sort().join('|'), h = 5381;
+  for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return 'zzbs-zip:' + h.toString(36) + ':' + dat.length;
+}
+/** eKohezija prima zip do 200 MB – za zip se video i fotografije smanjuju što više, a da se sve jasno vidi. */
+var ZIP_VIDEO = { px: 640, bitrate: 600000, audio: 48000, prag: 3 * 1024 * 1024 }, ZIP_FOTO = { px: 1600, kvaliteta: 0.72, prag: 400 * 1024 }, ZIP_EKO_MAX = 190 * 1024 * 1024;
+var ZIP_VRSTA = { foto: 'FOTO', video: 'VIDEO', potpisna: 'POTPISNA LISTA', dokaz: 'IZVJ', online: 'ONLINE', napomena: 'NAPOMENA', izvjesce: 'IZVJESCE', ostalo: 'DOKUMENT' };
+function zipPreuzmi(d, napredak) {
+  var CH = 16 * 1024 * 1024, ISTOVREMENO = 3;
+  var dekod = function (b64) { var s = atob(b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+  if (!d.velicina) {                       // veličina nepoznata – redom do kraja
+    var dij = [], st = 0;
+    var dalje = function () { return ZP.api('dio', d.tid, st, CH).then(function (b) { var u = dekod(b); dij.push(u); st += u.length; return u.length < CH ? new Blob(dij, { type: d.mime }) : dalje(); }); };
+    return dalje();
+  }
+  var n = Math.ceil(d.velicina / CH), dijelovi = new Array(n), gotovo = 0, sljedeci = 0;
+  var radnik = function () {
+    if (sljedeci >= n) return Promise.resolve();
+    var k = sljedeci++;
+    var pokusaj = function (p) {
+      return ZP.api('dio', d.tid, k * CH, CH).catch(function (e) { if (p < 3) return new Promise(function (r) { setTimeout(r, 3000 * (p + 1)); }).then(function () { return pokusaj(p + 1); }); throw e; });
+    };
+    return pokusaj(0).then(function (b) { dijelovi[k] = dekod(b); gotovo++; if (napredak) napredak(gotovo / n); return radnik(); });
+  };
+  var r = []; for (var i = 0; i < Math.min(ISTOVREMENO, n); i++) r.push(radnik());
+  return Promise.all(r).then(function () { return new Blob(dijelovi, { type: d.mime }); });
+}
+/** Složi zip jedne radionice i spremi ga u ZNSn/<aktivnost>/. info = red iz zipKandidati (kljuc, datum, sifra, aktivnost, folderId). */
+/** Više termina istog dana dijeli mapu (npr. A6/A7): svakom terminu pripadaju datoteke s njegovim brojem radionice. */
+function zipFiltrirajDijeljenu(info, dat) {
+  var rb = function (d) { return d.naziv.match(/Radionica\s*(\d+)(?:\s*-\s*(\d+))?/i); };
+  var rasponi = [];
+  dat.forEach(function (d) { var m = rb(d); if (m && m[2]) rasponi.push([+m[1], +m[2]]); });
+  var uRasponu = function (x) { return rasponi.filter(function (r) { return x >= r[0] && x <= r[1]; })[0]; };
+  var mr = String(info.kljuc).match(/-R(\d+)/), nosac = /^H-/.test(info.kljuc) && !mr;
+  if (nosac) {
+    var L = dat.filter(function (d) { var m = rb(d); return !m || !!m[2] || !!uRasponu(+m[1]); });
+    return { dat: L, raspon: rasponi.length ? rasponi.map(function (r) { return r[0] + '-' + r[1]; }).join(', ') : '' };
+  }
+  if (mr && uRasponu(+mr[1])) { var r = uRasponu(+mr[1]); return { dat: [], ukljuceno: r[0] + '-' + r[1] }; }
+  return { dat: dat.filter(function (d) { var m = rb(d); return m && !m[2] && mr && +m[1] === +mr[1]; }), raspon: '' };
+}
+function zipTermin(info, brojevi, n, javi, sviRedom, dijeljena) {
+  javi = javi || function () {};
+  return ZP.api('zipDatoteke', info.folderId).then(function (dat) {
+    var raspon = '';
+    if (dijeljena) { var fz = zipFiltrirajDijeljenu(info, dat); if (fz.ukljuceno) return { stanje: 'ukljuceno', naziv: 'u zipu Radionica ' + fz.ukljuceno }; dat = fz.dat; raspon = fz.raspon; }
+    var sp = zipSpremnost(info, dat);
+    if (!sp.ok && !sviRedom) return { stanje: 'nepotpuno', fali: sp.fali };
+    var B = zipBaza(info, brojevi[info.kljuc], raspon), naziv = B.baza + '_' + B.ymd + '.zip', potpis = zipPotpis(dat);
+    return ZP.api('zipCilj', n, B.sh.mapa, naziv, potpis).then(function (cilj) {
+      if (cilj.postoji) return { stanje: 'postoji', naziv: naziv, url: cilj.url };
+      var z = new JSZip(), imena = {}, brojac = {};
+      var ulaz = dat.filter(function (d) { return d.vrsta !== 'kalendar' && d.vrsta !== 'zip'; });
+      return ulaz.reduce(function (p, d, i) {
+        return p.then(function () {
+          javi('Preuzimam ' + (i + 1) + '/' + ulaz.length + ': ' + d.naziv, 0);
+          return zipPreuzmi(d, function (x) { javi('Preuzimam ' + (i + 1) + '/' + ulaz.length + ': ' + d.naziv, x); });
+        }).then(function (blob) {
+          var f = new File([blob], d.naziv, { type: d.mime });
+          if (d.vrsta === 'foto') return smanjiFoto(f, ZIP_FOTO).catch(function () { return { blob: blob, ext: ekstenzija(f, 'jpg') }; });
+          if (d.vrsta === 'video') { javi('Smanjujem video: ' + d.naziv, 0); return smanjiVideo(f, function (x) { javi('Smanjujem video: ' + d.naziv, x); }, ZIP_VIDEO); }
+          return { blob: blob, ext: (d.naziv.match(/\.([a-z0-9]+)$/i) || [, ''])[1] };
+        }).then(function (r) {
+          var ext = String(r.ext || '').toLowerCase(), ime;
+          if (/^(A\.|UP\.|KV)/i.test(d.naziv)) ime = ext ? d.naziv.replace(/\.[a-z0-9]+$/i, '') + '.' + ext : d.naziv;
+          else { var v = ZIP_VRSTA[d.vrsta] || 'DOKUMENT'; brojac[v] = (brojac[v] || 0) + 1; ime = B.baza + '_' + v + (brojac[v] > 1 ? ' ' + brojac[v] : '') + '_' + B.ymd + (ext ? '.' + ext : ''); }
+          var k = 2, osn = ime; while (imena[ime.toLowerCase()]) ime = osn.replace(/(\.[a-z0-9]+)?$/i, ' (' + (k++) + ')$1');
+          imena[ime.toLowerCase()] = 1;
+          z.file(ime, r.blob);
+        });
+      }, Promise.resolve()).then(function () {
+        javi('Pakiram ' + naziv, 0);
+        return z.generateAsync({ type: 'blob', compression: 'STORE', mimeType: 'application/zip' });
+      }).then(function (zip) {
+        return ZP.predaj(null, cilj.folderId, naziv, zip, 'application/zip', null, function (x) { javi('Spremam ' + naziv + ' (' + mb(zip.size) + ')', x); })
+          .then(function (r) { return ZP.api('zipGotov', r.id, potpis); })
+          .then(function (g) { return { stanje: 'zipano', naziv: naziv, url: g.url, velicina: zip.size, fali: sp.fali }; });
+      });
+    });
+  });
+}
+/** Kandidati za zip (keš 10 min). */
+function zipKandidati(n, svjeze) {
+  S.zipK = S.zipK || {};
+  var k = S.zipK[n];
+  if (!svjeze && k && Date.now() - k.t < 600000) return Promise.resolve(k.r);
+  return ZP.api('zipKandidati', n).then(function (r) { S.zipK[n] = { t: Date.now(), r: r }; return r; });
+}
+/** Automatski zip kad je radionica potpuna (pozadinski, jednom po promjeni datoteka). */
+function zipAuto(t) {
+  S.zipAutoZadnje = S.zipAutoZadnje || {};
+  if (!naMrezi() || S.zipAutoZadnje[t.kljuc] && Date.now() - S.zipAutoZadnje[t.kljuc] < 120000) return;
+  S.zipAutoZadnje[t.kljuc] = Date.now();
+  var z = znsZaDatum(t.datum), n = +String(z).replace(/\D/g, ''); if (!n) return;
+  S.zipRed = (S.zipRed || Promise.resolve()).then(function () {
+    return zipKandidati(n).then(function (K) {
+      if (K.greska) return;
+      var info = K.termini.filter(function (x) { return x.kljuc === String(t.kljuc); })[0];
+      if (!info) return;
+      var dij = K.termini.filter(function (x) { return x.folderId === info.folderId; }).length > 1;
+      return zipTermin(info, zipBrojevi(K.termini), n, function (tx, x) { trakaObrade(tx, x || 0); }, false, dij).then(function (r) {
+        trakaObrade();
+        if (r.stanje === 'zipano') toast('Radionica je potpuna – zip spremljen u ' + K.naziv + ': ' + r.naziv, 4000);
+      });
+    }).catch(function (e) { trakaObrade(); console.warn('Zip:', e); });
+  });
+}
+/** Aktivnost u eKoheziji prema mapi aktivnosti u ZNS zipovima. */
+var EKO_AKT = [['A1', /^A\.1/, 'Edukacije OCD'], ['A2', /^A\.2/, 'Program aktivnog starenja'], ['A3', /^A\.6/, 'Individualna strucna savjetovanja'],
+  ['A4', /^A\.7/, 'Informiranje info kutak'], ['KV', /^KV/, 'Komunikacija i vidljivost'], ['UP', /^UP/, 'Upravljanje projektom']];
+/** Spaja zipove radionica u jedan zip po aktivnosti eKohezije; iznad 190 MB dijeli na dijelove. */
+function zipEko(n, poruka) {
+  poruka = poruka || function () {};
+  return zipKandidati(n, true).then(function (K) {
+    if (K.greska) throw new Error(K.greska);
+    var Z = K.zipovi || {}, rez = [];
+    return EKO_AKT.reduce(function (p, A) {
+      return p.then(function () {
+        var L = Object.keys(Z).filter(function (nm) { return A[1].test(Z[nm].mapa || ''); }).sort().map(function (nm) { return { naziv: nm, z: Z[nm] }; });
+        if (!L.length) return;
+        var dijelovi = [[]], vel = 0;
+        L.forEach(function (x) { if (vel + x.z.velicina > ZIP_EKO_MAX && dijelovi[dijelovi.length - 1].length) { dijelovi.push([]); vel = 0; } dijelovi[dijelovi.length - 1].push(x); vel += x.z.velicina; });
+        var prefiks = 'ZNS' + n + '_' + A[0] + '_';
+        return ZP.api('zipObrisiPrefiks', n, 'Za eKoheziju', prefiks).then(function () {
+          return dijelovi.reduce(function (p2, D, di) {
+            return p2.then(function () {
+              var naziv = prefiks + A[2] + (dijelovi.length > 1 ? ' (dio ' + (di + 1) + ' od ' + dijelovi.length + ')' : '') + '.zip', z = new JSZip();
+              return D.reduce(function (p3, x, xi) {
+                return p3.then(function () {
+                  poruka(naziv + ' · ' + (xi + 1) + '/' + D.length + ' · ' + x.naziv);
+                  return zipPreuzmi({ tid: x.z.id, velicina: x.z.velicina, mime: 'application/zip' });
+                }).then(function (b) { z.file(x.z.mapa + '/' + x.naziv, b); });
+              }, Promise.resolve()).then(function () { return z.generateAsync({ type: 'blob', compression: 'STORE', mimeType: 'application/zip' }); })
+                .then(function (blob) {
+                  return ZP.api('zipCilj', n, 'Za eKoheziju', naziv, '').then(function (c) {
+                    return ZP.predaj(null, c.folderId, naziv, blob, 'application/zip', null, function (x) { poruka('Spremam ' + naziv + ' (' + mb(blob.size) + ') ' + Math.round(x * 100) + ' %'); });
+                  }).then(function (r) { return ZP.api('zipGotov', r.id, 'zzbs-eko'); }).then(function (g) { rez.push({ naziv: naziv, url: g.url, velicina: blob.size, radionica: D.length }); });
+                });
+            });
+          }, Promise.resolve());
+        });
+      });
+    }, Promise.resolve()).then(function () { return { rez: rez, mapa: K.naziv }; });
+  });
+}
+function zipCrtaj() {
+  var el = $('#pgZip'); if (!el) return;
+  var n = S.ekoZns || 2, Z = (S.zipRez || {})[n];
+  var h = '<h3>Zip po radionicama – ZNS' + n + '</h3><p class="muted small">Kad je radionica potpuna, aplikacija sama komprimira fotografije i video i složi jedan zip po radionici, imenovan po shemi (npr. A.2.1.b_Ciklus 3_Radionica 2_INF Napredni_20261014.zip). Zip se sprema na Majin Disk u APLIKACIJA › „ZNS' + n + ' (od – do)” › mapa aktivnosti. Izvorne datoteke se ne mijenjaju.</p>' +
+    '<p class="muted small">eKohezija prima zip do 200 MB: video se smanjuje na 640 px (oko 4–5 MB po minuti), fotografije na 1600 px. „Zip za eKoheziju” spaja zipove radionica u jedan zip po aktivnosti (A1, A2, A3, A4, KV, UP); ako bi bio veći od 190 MB, dijeli se na dijelove.</p>' +
+    '<div class="btnrow"><button type="button" class="btn gold sm" id="zipBtn">' + (S.zipRadi ? 'Zaustavi' : 'Složi zipove za ZNS' + n) + '</button>' +
+    '<button type="button" class="btn ghost sm" id="zipEkoBtn"' + (S.zipRadi ? ' disabled' : '') + '>Zip za eKoheziju (po aktivnosti)</button></div><div id="zipNapr" class="small muted">' + esc(S.zipPoruka || '') + '</div>' +
+    ((S.zipEkoRez || {})[n] ? '<ul class="small">' + S.zipEkoRez[n].map(function (x) { return '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.naziv) + '</a> · ' + mb(x.velicina) + ' · ' + x.radionica + ' radionica</li>'; }).join('') + '</ul>' : '');
+  if (Z) {
+    var gr = function (st) { return Z.filter(function (x) { return x.r.stanje === st; }); };
+    var zip = gr('zipano'), pos = gr('postoji').concat(gr('ukljuceno')), nep = gr('nepotpuno'), gre = gr('greska');
+    h += '<div class="chips"><span class="chip ok">Novih zipova: ' + zip.length + '</span><span class="chip">Već složeno: ' + pos.length + '</span><span class="chip warn">Nepotpune: ' + nep.length + '</span>' + (gre.length ? '<span class="chip bad">Greške: ' + gre.length + '</span>' : '') + '</div>';
+    if (nep.length) h += '<details><summary class="small"><b>Nepotpune radionice (nisu zipane)</b></summary><ul class="small">' + nep.map(function (x) { return '<li>' + esc(lijepDatum(x.t.datum) + ' · ' + x.t.aktivnost) + ' – nedostaje: ' + esc(x.r.fali.join(', ')) + '</li>'; }).join('') + '</ul></details>';
+    if (gre.length) h += '<details open><summary class="small"><b>Greške</b></summary><ul class="small">' + gre.map(function (x) { return '<li>' + esc(lijepDatum(x.t.datum) + ' · ' + x.t.aktivnost) + ' – ' + esc(x.r.poruka) + '</li>'; }).join('') + '</ul></details>';
+    if (zip.length) h += '<details><summary class="small"><b>Složeni zipovi</b></summary><ul class="small">' + zip.map(function (x) { return '<li><a href="' + esc(x.r.url) + '" target="_blank" rel="noopener">' + esc(x.r.naziv) + '</a> · ' + mb(x.r.velicina) + '</li>'; }).join('') + '</ul></details>';
+  }
+  el.innerHTML = h;
+  $('#zipEkoBtn').onclick = function () {
+    S.zipRadi = true; zipCrtaj();
+    var por = function (tx) { S.zipPoruka = tx; var x = $('#zipNapr'); if (x) x.textContent = tx; };
+    zipEko(n, por).then(function (r) { S.zipEkoRez = S.zipEkoRez || {}; S.zipEkoRez[n] = r.rez; por('Gotovo: ' + r.rez.length + ' zip(ova) u ' + r.mapa + ' › Za eKoheziju.'); })
+      .catch(function (e) { por('Greška: ' + e.message); }).then(function () { S.zipRadi = false; zipCrtaj(); });
+  };
+  $('#zipBtn').onclick = function () { if (S.zipRadi) { S.zipStop = true; S.zipPoruka = 'Zaustavljam nakon trenutne radionice…'; zipCrtaj(); } else zipZns(n); };
+}
+function zipZns(n) {
+  S.zipRadi = true; S.zipStop = false; S.zipRez = S.zipRez || {}; S.zipRez[n] = [];
+  var poruka = function (tx) { S.zipPoruka = tx; var x = $('#zipNapr'); if (x) x.textContent = tx; };
+  zipCrtaj();
+  return zipKandidati(n, true).then(function (K) {
+    if (K.greska) throw new Error(K.greska);
+    var br = zipBrojevi(K.termini), L = K.termini.filter(function (x) { return x.datum >= K.od && x.datum <= K.do; });
+    var poMapi = {}; K.termini.forEach(function (x) { poMapi[x.folderId] = (poMapi[x.folderId] || 0) + 1; });
+    return L.reduce(function (p, info, i) {
+      return p.then(function () {
+        if (S.zipStop) return;
+        var oznaka = (i + 1) + '/' + L.length + ' · ' + lijepDatum(info.datum) + ' · ' + info.aktivnost;
+        poruka(oznaka);
+        return zipTermin(info, br, n, function (tx, x) { poruka(oznaka + ' · ' + tx + (x ? ' ' + Math.round(x * 100) + ' %' : '')); }, false, poMapi[info.folderId] > 1)
+          .catch(function (e) { return { stanje: 'greska', poruka: e.message }; })
+          .then(function (r) { S.zipRez[n].push({ t: info, r: r }); if (r.stanje !== 'postoji' && r.stanje !== 'ukljuceno') zipCrtaj(); });
+      });
+    }, Promise.resolve()).then(function () { poruka((S.zipStop ? 'Zaustavljeno. ' : 'Gotovo. ') + 'Mapa: ' + K.naziv); });
+  }).catch(function (e) { poruka(/Nepoznata akcija/.test(e.message) ? 'Zipanje će raditi kad se objavi nova verzija API-ja.' : 'Greška: ' + e.message); })
+    .then(function () { S.zipRadi = false; zipCrtaj(); });
 }
 
 /* ═══ 2. KOMUNIKACIJA I VIDLJIVOST ═══════════════════════════════════ */
