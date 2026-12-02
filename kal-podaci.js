@@ -93,15 +93,22 @@ var KS = {
   },
   /* studeni 2026. iz Majinog Excela – jednom, ako kalendar za taj mjesec još nema podataka */
   pocetniPodaci: function () {
-    if (typeof ZZ_SEED_KALENDAR === 'undefined') return;
-    ZP.kesUzmi('kal_seed').then(function (b) {
-      if (b) return;
-      return ZP.kesUzmi('kal_2026-11').then(function (k) {
-        if (k && k.r && k.r.length) return ZP.kesSpremi('kal_seed', Date.now());
-        var l = ZZ_SEED_KALENDAR.map(function (e) { return Object.assign({}, e); });
-        return KS.spremiVise('kalendar', l).then(function () { return ZP.kesSpremi('kal_seed', Date.now()); }).then(function () { if (S.tab === 'kalendar') KAL.render(); });
+    var paketi = [];
+    if (typeof ZZ_SEED_KALENDAR !== 'undefined') paketi.push({ kljuc: 'kal_seed', ym: '2026-11', lista: ZZ_SEED_KALENDAR });
+    if (typeof ZZ_SEED_PROSINAC !== 'undefined') paketi.push({ kljuc: 'kal_seed_2026-12', ym: '2026-12', lista: ZZ_SEED_PROSINAC });
+    paketi.reduce(function (pr, pk) {
+      return pr.then(function () {
+        return ZP.kesUzmi(pk.kljuc).then(function (b) {
+          if (b) return;
+          return ZP.kesUzmi('kal_' + pk.ym).then(function (k) {
+            var postoje = {}; (KS.kalendar || []).forEach(function (x) { postoje[x.id] = 1; });
+            var l = pk.lista.filter(function (e) { return !postoje[e.id]; }).map(function (e) { return Object.assign({}, e); });
+            if ((k && k.r && k.r.length && pk.ym === '2026-11') || !l.length) return ZP.kesSpremi(pk.kljuc, Date.now());
+            return KS.spremiVise('kalendar', l).then(function () { return ZP.kesSpremi(pk.kljuc, Date.now()); });
+          });
+        });
       });
-    }).catch(function (e) { console.warn(e); });
+    }, Promise.resolve()).then(function () { if (S.tab === 'kalendar') KAL.render(); }).catch(function (e) { console.warn(e); });
   },
   modal: function (html) { document.getElementById('kmodalBody').innerHTML = html; document.getElementById('kmodal').classList.add('open'); },
   zatvori: function () { document.getElementById('kmodal').classList.remove('open'); document.getElementById('kmodalBody').innerHTML = ''; }
